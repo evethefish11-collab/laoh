@@ -28,7 +28,7 @@ if(/Android/i.test(navigator.userAgent)){
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Lao:wght@100;200;300;400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <!-- Firebase disabled during development -->
-<!-- LaoH Marketplace v737 -->
+<!-- LaoH Marketplace v738 -->
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{font-family:"Noto Sans Lao","Noto Lao","DM Sans",sans-serif;font-weight:600;background:#F0F7F2;color:#1A2B5F;overflow-x:hidden}
@@ -1933,6 +1933,15 @@ function promoLabelForItem(itemId,itemPrice){
     return isPromoActive(pr2)&&(pr2.prodIds||[]).includes(itemId)&&Math.round(p.price*(1-pr2.pct/100))===itemPrice;
   });
   return pr?("🎁 "+pr.name):null;
+}
+// (v738) ราคาในแถบสินค้าที่ปักบนฟีด: ถ้ามีโปรโมชั่น แสดงราคาลด + ราคาเดิมขีดฆ่า + ป้าย -% (ตรงกับหน้าสินค้า)
+function feedPromoPriceEl(p,normalColor,fs){
+  const pr=getPromoMap()[p.id];
+  if(!pr)return el("div",{style:{fontSize:fs,fontWeight:"800",color:normalColor}},"₭"+fmt(p.price));
+  return el("div",{style:{display:"flex",alignItems:"center",gap:"6px",flexWrap:"wrap"}},
+    el("span",{style:{fontSize:fs,fontWeight:"800",color:"#FFAB91"}},"₭"+fmt(pr.price)),
+    el("span",{style:{fontSize:".62rem",color:"rgba(255,255,255,.55)",textDecoration:"line-through"}},"₭"+fmt(p.price)),
+    el("span",{style:{fontSize:".6rem",background:"#ff6b35",color:"#fff",padding:"1px 6px",borderRadius:"7px",fontWeight:"800"}},"🎁 -"+pr.pct+"%"));
 }
 function getPromoMap(){
   const m={};
@@ -3865,7 +3874,7 @@ function buildSideMenu(){
       el("div",{style:{flex:"1",marginLeft:"10px"}},
         el("div",{style:{color:"#fff",fontWeight:"900",fontSize:"1.1rem",fontFamily:"'Playfair Display',Georgia,serif",lineHeight:"1"}},"LaoH"),
         el("div",{style:{color:"rgba(255,255,255,.8)",fontSize:".65rem",letterSpacing:"2px",fontFamily:"'Noto Sans Lao',sans-serif",fontWeight:"700",marginTop:"2px"}},"ລາວເຮັດ"),
-        el("div",{style:{color:"rgba(255,255,255,.5)",fontSize:".55rem",letterSpacing:"1px",marginTop:"3px",fontFamily:"'DM Sans',sans-serif"}},"v7.3.7")
+        el("div",{style:{color:"rgba(255,255,255,.5)",fontSize:".55rem",letterSpacing:"1px",marginTop:"3px",fontFamily:"'DM Sans',sans-serif"}},"v7.3.8")
       ),
       el("button",{style:{marginLeft:"auto",background:"none",border:"none",color:"rgba(255,255,255,.8)",fontSize:"1.3rem",cursor:"pointer"},onclick:closeSideMenu},"✕")
     ),
@@ -4626,7 +4635,7 @@ getShopPosts().filter(function(p){return p&&p.id&&!p.hidden&&!isShopHidden(p.sho
       if(p.imgs&&p.imgs[0]&&isUrl(p.imgs[0])){const pi=document.createElement("img");pi.src=p.imgs[0];pi.style.cssText="width:28px;height:28px;border-radius:8px;object-fit:cover;flex-shrink:0;";pill.appendChild(pi);}
       const ptInfo=document.createElement("div");ptInfo.style.cssText="flex:1;min-width:0;";
       const ptName=document.createElement("div");ptName.style.cssText="font-size:.78rem;color:#fff;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";ptName.textContent=p.name;
-      const ptPrice=document.createElement("div");ptPrice.style.cssText="font-size:.72rem;color:#C8F5D0;font-weight:600;";ptPrice.textContent="₭"+fmt(PM[p.id]?PM[p.id].price:p.price);
+      const ptPrice=feedPromoPriceEl(p,"#C8F5D0",".72rem");
       ptInfo.appendChild(ptName);ptInfo.appendChild(ptPrice);pill.appendChild(ptInfo);
       // cart icon
       const cartBtn=document.createElement("div");cartBtn.style.cssText="width:30px;height:30px;background:rgba(255,255,255,.2);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.9rem;flex-shrink:0;";
@@ -4842,7 +4851,7 @@ getShopPosts().filter(function(p){return p&&p.id&&!p.hidden&&!isShopHidden(p.sho
       prodRow.appendChild(pThumb);
       prodRow.appendChild(el("div",{style:{flex:"1",minWidth:"0"}},
         el("div",{style:{fontWeight:"700",fontSize:".8rem",color:"#fff",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}},pp.name),
-        el("div",{style:{fontSize:".78rem",fontWeight:"800",color:"#C8F5D0"}},"₭"+fmt(pp.price))
+        feedPromoPriceEl(pp,"#C8F5D0",".78rem")
       ));
       prodRow.appendChild(el("button",{
         style:{background:"#1B6B3A",color:"#fff",border:"none",borderRadius:"20px",padding:"6px 14px",fontSize:".72rem",fontWeight:"700",cursor:"pointer",fontFamily:"inherit",flexShrink:"0"},
@@ -7413,7 +7422,7 @@ function buildNav(){
   },
     el("span",{style:{fontSize:"1.35rem",fontWeight:"900",color:"#fff",fontFamily:"'Playfair Display',Georgia,serif",lineHeight:"1.1",textShadow:"0 1px 2px rgba(0,0,0,.2)"}},"LaoH"),
     el("span",{style:{fontSize:".68rem",color:"rgba(255,255,255,.9)",letterSpacing:"2px",fontWeight:"800",fontFamily:"'Noto Sans Lao',sans-serif",lineHeight:"1.3"}},"ລາວເຮັດ"),
-    el("span",{style:{fontSize:".48rem",color:"rgba(255,255,255,.38)",fontFamily:"'DM Sans',sans-serif",letterSpacing:"0.5px",lineHeight:"1.3"}},"v7.3.7")
+    el("span",{style:{fontSize:".48rem",color:"rgba(255,255,255,.38)",fontFamily:"'DM Sans',sans-serif",letterSpacing:"0.5px",lineHeight:"1.3"}},"v7.3.8")
   );
 
   // Icon style helper
@@ -15678,6 +15687,37 @@ function buildShopAddProductForm(){
         return el("div",null,colorImgLabel,colorImgWrapAdd);
       })(),
       el("label",{className:"lbl"},"📏 ຂະໜາດ (ກົດເລືອກ / ພິມ + Enter ເພີ່ມໃໝ່)"),sizeContainer,
+      // ── (v738) ສະຕ໊ອກເລີ່ມຕົ້ນ — ໃສ່ໄດ້ເລີຍຕອນເພີ່ມສິນຄ້າ ບໍ່ຕ້ອງບັນທຶກກ່ອນ ──
+      (function(){
+        v.stockInit=v.stockInit||{};
+        const wrap=el("div",{style:{marginBottom:"10px"}});
+        function refreshStockInit(){
+          wrap.innerHTML="";
+          const cs_s=(v.colors&&v.colors.length)?v.colors:[""];
+          const sz_s=(v.sizes&&v.sizes.length)?v.sizes:[""];
+          wrap.appendChild(el("label",{className:"lbl"},"📦 ສະຕ໊ອກເລີ່ມຕົ້ນ (ບໍ່ໃສ່ກໍໄດ້ — ເພີ່ມທີຫຼັງໄດ້)"));
+          cs_s.forEach(function(c){sz_s.forEach(function(sz){
+            const k=c+"|"+sz;
+            const lbl=(c||sz)?(c+(c&&sz?" / ":"")+sz):"ສິນຄ້າ";
+            const row=el("div",{style:{display:"flex",alignItems:"center",gap:"8px",background:"#F0F7F2",borderRadius:"9px",padding:"6px 9px",marginBottom:"5px"}});
+            row.appendChild(el("div",{style:{flex:"1",fontSize:".78rem",fontWeight:"700",color:"#1A2B5F"}},lbl));
+            const qi=document.createElement("input");qi.type="number";qi.min="0";qi.inputMode="numeric";qi.className="inp";
+            qi.placeholder="0";qi.style.cssText="width:90px;margin-bottom:0;text-align:center;font-weight:700;";
+            qi.value=v.stockInit[k]!=null&&v.stockInit[k]!==""?String(v.stockInit[k]):"";
+            qi.oninput=function(){const n=parseInt(this.value,10);v.stockInit[k]=(isFinite(n)&&n>0)?n:0;};
+            row.appendChild(qi);
+            row.appendChild(el("span",{style:{fontSize:".7rem",color:"#6B8F75"}},"ຊິ້ນ"));
+            wrap.appendChild(row);
+          });});
+        }
+        refreshStockInit();
+        // refresh ເມື່ອເລືອກ/ລຶບສີ ຫຼື ຂະໜາດ
+        const _rf=function(){setTimeout(refreshStockInit,0);};
+        colorContainer.addEventListener("click",_rf);sizeContainer.addEventListener("click",_rf);
+        colorContainer.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===",")_rf();});
+        sizeContainer.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===",")_rf();});
+        return wrap;
+      })(),
       // ── Box Size selector ──
       (function(){
         const boxSizes=getBoxSizes();
@@ -15797,7 +15837,9 @@ function buildShopAddProductForm(){
         // จึงไม่จำเป็นต้องบังคับอีกต่อไป คืนพฤติกรรมเดิมให้ร้านค้าที่คุ้นชินเพิ่มสินค้าไม่มีสีได้ ──
         // (v679) เตือนก่อนบันทึก ถ้าไม่ได้เปิดพรีออเดอร์ — สินค้าใหม่สต๊อกเริ่มต้นเป็น 0 เสมอ (ยังไม่มีช่องกรอกสต๊อกตอนสร้าง)
         // ทำให้ลูกค้าสั่งซื้อไม่ได้จนกว่าร้านค้าจะไปเพิ่มสต๊อกทีหลัง — ไม่บล็อก แค่เตือนแล้วให้เลือกเอง ──
-        if(!v.allowPreorder){
+        const _csW=(v.colors&&v.colors.length)?v.colors:[""],_szW=(v.sizes&&v.sizes.length)?v.sizes:[""];
+        let _hasInitStock=false;_csW.forEach(function(c){_szW.forEach(function(sz){if((Number((v.stockInit||{})[c+"|"+sz])||0)>0)_hasInitStock=true;});});
+        if(!v.allowPreorder&&!_hasInitStock){
           if(!confirm(_lang==="lo"?"⚠️ ສິນຄ້ານີ້ຍັງບໍ່ມີສະຕ໊ອກ ແລະ ບໍ່ໄດ້ເປີດພຣີໂອເດີ ລູກຄ້າຈະສັ່ງຊື້ບໍ່ໄດ້ຈົນກວ່າຈະເພີ່ມສະຕ໊ອກ\n\nຕ້ອງການບັນທຶກຕໍ່ບໍ?":"⚠️ This product has no stock and pre-order is not enabled. Customers won't be able to order until you add stock.\n\nSave anyway?")){
             return;
           }
@@ -15807,6 +15849,8 @@ function buildShopAddProductForm(){
         const cat=v.mainCat||(v.cats&&v.cats.length?v.cats[0]:(PCATS[0]||""));
         if(cat&&!PCATS.includes(cat)){PCATS.push(cat);CATS.push(cat);}
         const st={};cs.forEach(c=>sz.forEach(s=>{st[c+"|"+s]=0;}));
+        // (v738) ສະຕ໊ອກເລີ່ມຕົ້ນທີ່ຮ້ານໃສ່ຕອນເພີ່ມສິນຄ້າ (ສະເພາະ combo ທີ່ຍັງເລືອກຢູ່)
+        _csW.forEach(function(c){_szW.forEach(function(sz){const q0=Number((v.stockInit||{})[c+"|"+sz])||0;if(q0>0)st[c+"|"+sz]=Math.floor(q0);});});
         const _npId=Date.now();
         const np={id:_npId,name:v.name,cat:cat,subCat:v.subCat||"",price:Number(v.price),cost:Number(v.cost)||0,img:v.img||"🏋️",imgs:v.imgs||[],colorImgs:v.colorImgs||{},colors:cs,sizes:sz,tag:v.tag||null,bg:"linear-gradient(135deg,#E8D8F5,#B89AC8)",stock:st,skus:_generateSkus(_npId,cs,sz),refundable:v.refundable||false,allowPreorder:v.allowPreorder||false,preorderDays:v.preorderDays||"",desc:v.desc||"",usage:v.usage||"",relatedIds:v.relatedIds||[],boxSize:v.boxSize||"",shareGraphicUrl:v.shareGraphicUrl||null,shareVideoUrl:v.shareVideoUrl||null,shopId:(user&&user.shopId)||null,shopName:(user&&user.shopName)||(user&&user.role==="admin"?"LaoH":null)};
         prods.unshift(np);

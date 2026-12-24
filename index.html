@@ -28,7 +28,7 @@ if(/Android/i.test(navigator.userAgent)){
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Lao:wght@100;200;300;400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <!-- Firebase disabled during development -->
-<!-- LaoH Marketplace v743 -->
+<!-- LaoH Marketplace v747 -->
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{font-family:"Noto Sans Lao","Noto Lao","DM Sans",sans-serif;font-weight:600;background:#F0F7F2;color:#1A2B5F;overflow-x:hidden}
@@ -2071,7 +2071,7 @@ function downloadOrderPDF(o){
     const sh=prod&&prod.shopId?shops.find(function(s){return s.id===prod.shopId;}):null;
     rows+="<tr style='background:"+(i%2===0?"#fff":"#f9f6ff")+"'>";
     rows+="<td style='padding:8px 10px'>"+(i+1)+"</td>";
-    rows+="<td style='padding:8px 10px'>"+(it.preorder?"[Pre] ":"")+(prod&&prod.id?"#"+prod.id+" ":"")+it.n+(it.c?" ("+it.c+(it.s?"/"+it.s:"")+")":" ")+"x"+it.q+"</td>";
+    rows+="<td style='padding:8px 10px'>"+(it.preorder?"[Pre] ":"")+(prod&&prod.id?"#"+prod.id+" ":"")+it.n+(it.c?" ("+it.c+(it.s?"/"+it.s:"")+")":" ")+"x"+it.q+laohBarcodeHtml(laohItemBarcode(o,it),26)+"</td>";
     rows+="<td style='padding:8px 10px'>"+(sh?sh.name:(_lang==="lo"?"🌺 LaoH ລາວເຮັດ":"🌺 LaoH"))+"</td>";
     rows+="<td style='padding:8px 10px;text-align:right'>"+fmt2(it.p)+"</td>";
     rows+="<td style='padding:8px 10px;text-align:right;font-weight:700'>"+fmt2(it.p*it.q)+"</td>";
@@ -2147,7 +2147,9 @@ function shareContentAsPdf(bodyHtml, cssText, filename, shareTitle, shareText, w
     const barcodeSvgs=off.querySelectorAll("svg[data-barcode-value]");
     barcodeSvgs.forEach(function(svgEl){
       if(typeof JsBarcode!=="undefined"){
-        try{JsBarcode(svgEl,svgEl.getAttribute("data-barcode-value"),{format:"CODE128",width:3,height:54,displayValue:false,margin:0});}catch(e){}
+        try{JsBarcode(svgEl,svgEl.getAttribute("data-barcode-value"),{format:"CODE128",width:3,height:54,displayValue:false,margin:0});
+          if(svgEl.getAttribute("data-fit")){const _w=parseFloat(svgEl.getAttribute("width")),_h=parseFloat(svgEl.getAttribute("height"));if(_w>0&&_h>0){svgEl.setAttribute("viewBox","0 0 "+_w+" "+_h);svgEl.setAttribute("preserveAspectRatio","xMidYMid meet");svgEl.setAttribute("width","140");svgEl.setAttribute("height","60");}}
+        }catch(e){}
       }
     });
   }catch(e){}
@@ -2164,7 +2166,8 @@ function shareContentAsPdf(bodyHtml, cssText, filename, shareTitle, shareText, w
   }).then(function(canvas){
     off.remove();
     const { jsPDF } = window.jspdf;
-    const pdf=new jsPDF({unit:"px",format:[canvas.width,canvas.height]});
+    // (v744) jsPDF สลับกว้าง/สูงของหน้ากระดาษเมื่อรูปกว้างกว่าสูง + คำนวณ px ไม่ตรงกับขนาดรูป ทำให้ขอบขวา/ล่างของ PDF ถูกตัดหาย (เช่น ยอดเงินในใบบิล) → ระบุ orientation ตามรูป + hotfixes px_scaling
+    const pdf=new jsPDF({orientation:(canvas.width>canvas.height?"l":"p"),unit:"px",format:[canvas.width,canvas.height],hotfixes:["px_scaling"]});
     const imgData=canvas.toDataURL("image/jpeg",0.92);
     pdf.addImage(imgData,"JPEG",0,0,canvas.width,canvas.height);
     const blob=pdf.output("blob");
@@ -2181,9 +2184,25 @@ function shareContentAsPdf(bodyHtml, cssText, filename, shareTitle, shareText, w
   });
 }
 
+// (v744) แอป iOS (WebView) เปิดหน้าต่างใหม่ไม่ได้ → window.open คืนค่า null แล้วปุ่มพิมพ์ไม่ทำอะไรเลย
+// ทางเลือกสำรอง: เอา HTML ของใบที่สร้างไว้แล้วมาแปลงเป็น PDF แล้วเปิด Share Sheet (เลือก Print/AirPrint หรือแอป Bluetooth printer ได้) — ใช้ตัวเดียวกับปุ่ม "แชร์ PDF ให้ Printer"
+function laohShareHtmlAsPdf(html,filename,shareTitle,barcodeValue){
+  try{
+    const doc=new DOMParser().parseFromString(html,"text/html");
+    let css="";doc.querySelectorAll("style").forEach(function(st){css+=st.textContent+"\n";});
+    doc.querySelectorAll(".no-print,script").forEach(function(n){n.remove();});
+    // รูปบาร์โค้ดจากเว็บภายนอกอาจทำให้สร้าง PDF ไม่ได้ (CORS) → เปลี่ยนเป็นบาร์โค้ด SVG ที่สร้างในแอปเอง
+    doc.querySelectorAll("img[alt='Barcode']").forEach(function(im){
+      const svg=doc.createElementNS("http://www.w3.org/2000/svg","svg");
+      svg.setAttribute("data-barcode-value",String(barcodeValue||""));svg.setAttribute("data-fit","1");
+      svg.setAttribute("style","height:60px;width:140px;display:block");
+      im.parentNode.replaceChild(svg,im);
+    });
+    shareContentAsPdf(doc.body.innerHTML,css,filename,shareTitle||"","LaoH ລາວເຮັດ",680);
+  }catch(e){toast("❌ ສ້າງ PDF ບໍ່ສຳເລັດ: "+(e&&e.message?e.message:"error"));}
+}
 function printOrder(o){
   const win=window.open("","_blank");
-  if(!win)return;
   const fmt2=function(n){return Number(n||0).toLocaleString("en-US",{maximumFractionDigits:0});};
   const isShopPrinting=(user&&user.role==="shop")||(user&&user.role==="c"&&user.isShopViewer);
   const cancelledKeys=o.cancelledItems||[];
@@ -2204,7 +2223,7 @@ function printOrder(o){
     const tdStyle=isCancelled?"text-decoration:line-through;color:#999;":"";
     rows+="<tr style='background:"+bg+"'>";
     rows+="<td style='padding:8px 10px;"+tdStyle+"'>"+(i+1)+"</td>";
-    rows+="<td style='padding:8px 10px;"+tdStyle+"'>"+(it.preorder?"[Pre] ":"")+(prod&&prod.id?"#"+prod.id+" ":"")+it.n+(it.c?" ("+it.c+(it.s?"/"+it.s:"")+")":" ")+"x"+it.q+(isCancelled?" <b style='color:#c00;text-decoration:none'>(ຍົກເລີກ)</b>":"")+"</td>";
+    rows+="<td style='padding:8px 10px;"+tdStyle+"'>"+(it.preorder?"[Pre] ":"")+(prod&&prod.id?"#"+prod.id+" ":"")+it.n+(it.c?" ("+it.c+(it.s?"/"+it.s:"")+")":" ")+"x"+it.q+(isCancelled?" <b style='color:#c00;text-decoration:none'>(ຍົກເລີກ)</b>":"")+laohBarcodeHtml(laohItemBarcode(o,it),26)+"</td>";
     rows+="<td style='padding:8px 10px;"+tdStyle+"'>"+(sh?sh.name:(_lang==="lo"?"🌺 LaoH ລາວເຮັດ":"🌺 LaoH"))+"</td>";
     rows+="<td style='padding:8px 10px;text-align:right;"+tdStyle+"'>"+fmt2(it.p)+"</td>";
     rows+="<td style='padding:8px 10px;text-align:right;font-weight:700;"+tdStyle+"'>"+fmt2(it.p*it.q)+"</td>";
@@ -2264,6 +2283,7 @@ function printOrder(o){
     "<br><button class='no-print' onclick='window.print()' style='background:#5D2D7A;color:#fff;border:none;padding:10px 24px;border-radius:8px;cursor:pointer;font-size:.85rem'>Print / Save PDF</button>"+
     " <button class='no-print' onclick='window.close()' style='background:none;color:#5D2D7A;border:1.5px solid #5D2D7A;padding:10px 24px;border-radius:8px;cursor:pointer;font-size:.85rem'>✕ ປິດໜ້ານີ້</button>"+
     "</body></html>";
+  if(!win){laohShareHtmlAsPdf(html,"ໃບບິນ_"+orderId+".pdf","ໃບບິນ #"+orderId,orderId);return;} // (v744) iOS app: เปิดหน้าต่างไม่ได้ → แชร์เป็น PDF แทน
   win.document.write(html);
   win.document.close();
 }
@@ -2295,7 +2315,7 @@ function buildDeliveryNoteContent(o){
     rows+="<td style='padding:8px 10px;text-align:center;"+tdStyle+"'>"+(it.c||"-")+"</td>";
     rows+="<td style='padding:8px 10px;text-align:center;"+tdStyle+"'>"+(it.s||"-")+"</td>";
     rows+="<td style='padding:8px 10px;text-align:center;font-weight:700;"+tdStyle+"'>"+it.q+"</td>";
-    rows+="<td style='padding:8px 10px;"+tdStyle+"'>"+it.n+(isCancelled?" <span style='font-size:.68rem;font-weight:700'>(ຍົກເລີກ)</span>":"")+"</td>";
+    rows+="<td style='padding:8px 10px;"+tdStyle+"'>"+it.n+(isCancelled?" <span style='font-size:.68rem;font-weight:700'>(ຍົກເລີກ)</span>":"")+(isCancelled?"":laohBarcodeHtml(laohItemBarcode(o,it),30))+"</td>";
     rows+="</tr>";
   });
   const css=[
@@ -2339,7 +2359,7 @@ function buildDeliveryNoteContent(o){
 
 function printDeliveryNote(o){
   const win=window.open("","_blank");
-  if(!win)return;
+  if(!win){shareDeliveryNotePdf(o);return;} // (v744) iOS app: เปิดหน้าต่างไม่ได้ → แชร์เป็น PDF แทน (ตัวเดียวกับปุ่ม "แชร์ PDF ให้ Printer")
   const c=buildDeliveryNoteContent(o);
   const html="<html><head><meta charset='UTF-8'><title>ໃບສົ່ງສິນຄ້າ #"+c.orderId+"</title><style>"+c.css+"</style></head><body>"+
     c.bodyHtml+
@@ -2395,7 +2415,7 @@ function buildSenderReceiverLabelContent(o){
 
 function printSenderReceiverLabel(o){
   const win=window.open("","_blank");
-  if(!win)return;
+  if(!win){shareSenderReceiverLabelPdf(o);return;} // (v744) iOS app: เปิดหน้าต่างไม่ได้ → แชร์เป็น PDF แทน
   const c=buildSenderReceiverLabelContent(o);
   const html="<html><head><meta charset='UTF-8'><title>ປ້າຍຜູ້ສົ່ງ-ຜູ້ຮັບ #"+c.orderId+"</title><style>"+c.css+"</style></head><body>"+
     c.bodyHtml+
@@ -3668,6 +3688,290 @@ async function uploadVideoToStorage(base64Data, filename){
 }
 
 // ── EXCEL EXPORT ──────────────────────────────────────────────────
+// ════════════════════════════════════════════════════════════════════════
+// (v745) ບິນລວມຮ້ານຄ້າ — ซุปเปอร์แอดมินเลือกร้าน + ช่วงวัน + เลือกออเดอร์ → PDF/Excel ส่งให้ร้านค้า (อ่านข้อมูลอย่างเดียว ไม่แก้ไขอะไรในระบบ)
+// ตัวเลขใช้สูตรเดียวกับการ์ดออเดอร์/หน้าถอนเงิน: getShopNetTotal (ยอดสุทธิร้าน ไม่รวมค่าส่ง) และ getCommPct (% Commission ตามวันที่สั่ง)
+// ════════════════════════════════════════════════════════════════════════
+function dbxEsc(t){return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+function dbxPad(n){return String(n).padStart(2,"0");}
+function dbxDateKey(ts){const d=new Date(Number(ts));return d.getFullYear()+"-"+dbxPad(d.getMonth()+1)+"-"+dbxPad(d.getDate());}
+function dbxTimeStr(ts){const d=new Date(Number(ts));return dbxPad(d.getHours())+":"+dbxPad(d.getMinutes());}
+function dbxCalc(o,sh){
+  const sub=o.subtotal!=null?Number(o.subtotal):(Number(o.total)||0)+(Number(o.discount)||0);
+  const discP=o.discProd!=null?Number(o.discProd):((o.coupon&&!o.shipCoupon)?(Number(o.discount)||0):0);
+  const shopDisc=(o.couponIssuer==="laoh")?0:discP;      // ส่วนลดที่ร้านรับผิดชอบ (คูปองของลาวเฮ็ดออกเอง ร้านไม่ถูกหัก)
+  const canc=getCancelledTotal(o)||0;
+  const net=getShopNetTotal(o)||0;
+  const pct=getCommPct(sh,o.id)||0;
+  const comm=Math.round(net*pct/100);
+  return {sub:sub,shopDisc:shopDisc,canc:canc,net:net,pct:pct,comm:comm,get:net-comm};
+}
+function dbxOrdersFor(shopId,from,to){
+  return orders.filter(function(o){
+    if(!o||o.isDemoOrder||o.shopId!==shopId)return false;
+    const k=dbxDateKey(o.id);
+    return (!from||k>=from)&&(!to||k<=to);
+  }).sort(function(a,b){return a.id-b.id;});
+}
+function dbxPeriodLabel(from,to){return from===to?from:(from+" → "+to);}
+// สร้าง HTML ของใบบิน (ไม่มีข้อมูลลูกค้า/ค่าส่ง/กำไรของ LaoH — เป็นเอกสารส่งให้ร้านค้า)
+function dbxBuildHtml(sh,list,from,to){
+  const css=[
+    ".dbx{font-family:'Noto Sans Lao','Noto Lao','DM Sans',sans-serif;color:#1a1020;padding:28px;box-sizing:border-box;font-size:13px;line-height:1.45}",
+    ".dbx h1{margin:0;color:#1B6B3A;font-size:22px;letter-spacing:1px}",
+    ".dbx .sub{color:#888;font-size:12px;margin-top:2px}",
+    ".dbx .head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1B6B3A;padding-bottom:10px;margin-bottom:12px}",
+    ".dbx .sum{background:#eef7f0;border-radius:10px;padding:12px 14px;margin-bottom:14px}",
+    ".dbx .sr{display:flex;justify-content:space-between;padding:3px 0;font-size:13px}",
+    ".dbx .sr.big{font-size:16px;font-weight:800;color:#1B6B3A;border-top:1px dashed #9ccaa8;margin-top:5px;padding-top:7px}",
+    ".dbx .ob{border:1px solid #e3e0ea;border-radius:10px;margin-bottom:10px;overflow:hidden}",
+    ".dbx .oh{background:#f4f0fa;padding:8px 12px;display:flex;justify-content:space-between;font-weight:800;font-size:13px}",
+    ".dbx .oh span.st{font-weight:600;color:#5D2D7A;font-size:11px}",
+    ".dbx .it{padding:5px 12px;display:flex;justify-content:space-between;gap:10px;font-size:12px;border-bottom:1px solid #f1eef6}",
+    ".dbx .it span:first-child{flex:1;min-width:0;word-break:break-word}",
+    ".dbx .ot{padding:6px 12px 8px;font-size:12px}",
+    ".dbx .ot .r{display:flex;justify-content:space-between;padding:1px 0}",
+    ".dbx .ot .r.g{color:#1B6B3A;font-weight:800}",
+    ".dbx .ot .r.c{color:#c0392b}",
+    ".dbx .foot{margin-top:12px;font-size:11px;color:#aaa;text-align:center;border-top:1px solid #eee;padding-top:8px}"
+  ].join("");
+  const rows=list.map(function(o){return {o:o,c:dbxCalc(o,sh)};});
+  const T={sub:0,shopDisc:0,canc:0,net:0,comm:0,get:0};
+  rows.forEach(function(r){T.sub+=r.c.sub;T.shopDisc+=r.c.shopDisc;T.canc+=r.c.canc;T.net+=r.c.net;T.comm+=r.c.comm;T.get+=r.c.get;});
+  const pcts=Array.from(new Set(rows.map(function(r){return r.c.pct;})));
+  const pctLabel=pcts.length===1?(pcts[0]+"%"):"";
+  let h="<div class='dbx'>";
+  h+="<div class='head' data-brk='1'><div><h1>LaoH ລາວເຮັດ</h1><div class='sub'>ໃບບິນລວມຮ້ານຄ້າ / Combined bill</div></div>"+
+     "<div style='text-align:right'><div style='font-weight:800;font-size:15px'>"+dbxEsc(sh.name||"")+"</div><div class='sub'>"+dbxEsc(dbxPeriodLabel(from,to))+"</div></div></div>";
+  h+="<div class='sum' data-brk='1'>"+
+     "<div class='sr'><span>ຈຳນວນອໍເດີ</span><b>"+rows.length+"</b></div>"+
+     "<div class='sr'><span>ລາຄາສິນຄ້າລວມ</span><span>"+fmt(T.sub)+" kip</span></div>"+
+     (T.shopDisc>0?"<div class='sr' style='color:#27ae60'><span>ສ່ວນຫຼຸດສິນຄ້າ (ຮ້ານຮັບຜິດຊອບ)</span><span>-"+fmt(T.shopDisc)+" kip</span></div>":"")+
+     (T.canc>0?"<div class='sr' style='color:#c00'><span>ລາຍການທີ່ຍົກເລີກ</span><span>-"+fmt(T.canc)+" kip</span></div>":"")+
+     "<div class='sr'><span>ຍອດສິນຄ້າສຸດທິ (ບໍ່ລວມຄ່າສົ່ງ)</span><b>"+fmt(T.net)+" kip</b></div>"+
+     "<div class='sr' style='color:#c0392b'><span>Commission LaoH"+(pctLabel?" ("+pctLabel+")":"")+"</span><span>-"+fmt(T.comm)+" kip</span></div>"+
+     "<div class='sr big'><span>✅ ຮ້ານໄດ້ຮັບລວມ</span><span>"+fmt(T.get)+" kip</span></div></div>";
+  rows.forEach(function(r){
+    const o=r.o,c=r.c;
+    h+="<div class='ob' data-brk='1'><div class='oh'><span>#"+dbxEsc(String(o.id).slice(-6))+" · "+dbxEsc(dbxDateKey(o.id)+" "+dbxTimeStr(o.id))+"</span><span class='st'>"+dbxEsc(o.status||"")+"</span></div>";
+    (o.items||[]).forEach(function(it){
+      const v=[it.c,it.s].filter(Boolean).join("/");
+      const bcv=laohItemBarcode(o,it);
+      h+="<div class='it'><span>"+dbxEsc(it.n||"")+(v?" ("+dbxEsc(v)+")":"")+" ×"+(it.q||1)+(bcv?laohBarcodeHtml(bcv,22):"")+"</span><span>"+fmt((Number(it.p)||0)*(Number(it.q)||1))+"</span></div>";
+    });
+    h+="<div class='ot'>"+
+       (c.shopDisc>0?"<div class='r' style='color:#27ae60'><span>ສ່ວນຫຼຸດສິນຄ້າ"+(o.coupon?" ("+dbxEsc(o.coupon)+")":"")+"</span><span>-"+fmt(c.shopDisc)+"</span></div>":"")+
+       (c.canc>0?"<div class='r' style='color:#c00'><span>ລາຍການຍົກເລີກ</span><span>-"+fmt(c.canc)+"</span></div>":"")+
+       "<div class='r'><span>ຍອດສິນຄ້າສຸດທິ</span><b>"+fmt(c.net)+"</b></div>"+
+       "<div class='r c'><span>Commission ("+c.pct+"%)</span><span>-"+fmt(c.comm)+"</span></div>"+
+       "<div class='r g'><span>ຮ້ານໄດ້ຮັບ</span><span>"+fmt(c.get)+"</span></div></div></div>";
+  });
+  h+="<div class='foot' data-brk='1'>LaoH ລາວເຮັດ &bull; "+dbxEsc(new Date().toLocaleDateString("en-GB"))+"</div></div>";
+  return {css:css,body:h,totals:T,count:rows.length};
+}
+// สร้าง PDF หลายหน้า A4 (ตัดหน้าตามขอบของแต่ละออเดอร์ ไม่ตัดกลางรายการ) → คืน Promise<{pdf,blob}>
+function dbxRenderPdf(bodyHtml,css){
+  return new Promise(function(resolve,reject){
+    if(typeof html2canvas==="undefined"||typeof window.jspdf==="undefined"){reject(new Error("ກຳລັງໂຫລດ library, ກະລຸນາລໍຖ້າ 2-3 ວິນາທີແລ້ວກົດໃໝ່"));return;}
+    const W=794,PAGE=Math.round(W*1.4142),CH=PAGE-34; // CH = ความสูงเนื้อหาต่อหน้า (เว้นล่างไว้ใส่เลขหน้า)
+    const off=document.createElement("div");
+    off.style.cssText="position:fixed;top:-99999px;left:0;width:"+W+"px;background:#fff;";
+    off.innerHTML="<style>"+css+"</style>"+bodyHtml;
+    document.body.appendChild(off);
+    const done=function(fn,v){try{off.remove();}catch(e){}fn(v);};
+    Promise.resolve(document.fonts&&document.fonts.ready).catch(function(){}).then(function(){
+      const top=off.getBoundingClientRect().top;
+      const totalCss=Math.ceil(off.getBoundingClientRect().height);
+      const brks=Array.from(off.querySelectorAll("[data-brk]")).map(function(e){return Math.round(e.getBoundingClientRect().bottom-top);});
+      // ลดความละเอียดอัตโนมัติถ้าเอกสารยาวมาก (กัน canvas ใหญ่เกินที่ iOS รับได้)
+      let scale=Math.min(2,Math.sqrt(14000000/(W*Math.max(totalCss,1))));
+      if(scale<1)scale=1;
+      if(W*totalCss*scale*scale>16000000){done(reject,new Error("ອໍເດີຫຼາຍເກີນໄປ ກະລຸນາເລືອກຊ່ວງວັນທີ່ສັ້ນລົງ"));return null;}
+      return html2canvas(off,{useCORS:true,scale:scale,backgroundColor:"#ffffff"}).then(function(canvas){
+        const slices=[];let start=0;
+        while(start<totalCss-1){
+          let end=start+CH;
+          if(end>=totalCss){end=totalCss;}
+          else{let best=0;brks.forEach(function(b){if(b>start+CH*0.35&&b<=end&&b>best)best=b;});if(best)end=best;}
+          slices.push([start,end]);start=end;
+        }
+        const jsPDF=window.jspdf.jsPDF;
+        const pdf=new jsPDF({orientation:"p",unit:"px",format:[W,PAGE],hotfixes:["px_scaling"]});
+        slices.forEach(function(sl,i){
+          const hCss=sl[1]-sl[0];
+          const pc=document.createElement("canvas");
+          pc.width=canvas.width;pc.height=Math.max(1,Math.round(hCss*scale));
+          const cx=pc.getContext("2d");cx.fillStyle="#fff";cx.fillRect(0,0,pc.width,pc.height);
+          cx.drawImage(canvas,0,Math.round(sl[0]*scale),canvas.width,pc.height,0,0,pc.width,pc.height);
+          if(i>0)pdf.addPage([W,PAGE],"p");
+          pdf.addImage(pc.toDataURL("image/jpeg",0.92),"JPEG",0,0,W,hCss);
+          pdf.setFontSize(9);pdf.setTextColor(150);
+          pdf.text((i+1)+" / "+slices.length,W/2,PAGE-12,{align:"center"});
+        });
+        done(resolve,{pdf:pdf,blob:pdf.output("blob")});
+      });
+    }).catch(function(err){done(reject,err);});
+  });
+}
+// ส่งไฟล์ผ่านหน้าจอแชร์ (iOS/Android: เลือก WhatsApp/LINE/บันทึกลงไฟล์ได้) — ถ้าไม่รองรับ ดาวน์โหลดตรง
+function dbxDeliverFile(blob,filename,mime,title,text,onFallbackSave){
+  const file=new File([blob],filename,{type:mime});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    return navigator.share({files:[file],title:title||"",text:text||""}).catch(function(e){if(e&&e.name==="AbortError")return;throw e;});
+  }
+  onFallbackSave();
+  toast("💾 ບັນທຶກໄຟລ໌ແລ້ວ (ອຸປະກອນນີ້ບໍ່ຮອງຮັບການແຊຟາຍ)");
+  return Promise.resolve();
+}
+function dbxExcelBlob(sh,list,from,to){
+  const wb=XLSX.utils.book_new();
+  const rows=list.map(function(o){return {o:o,c:dbxCalc(o,sh)};});
+  const T={sub:0,shopDisc:0,canc:0,net:0,comm:0,get:0};
+  rows.forEach(function(r){T.sub+=r.c.sub;T.shopDisc+=r.c.shopDisc;T.canc+=r.c.canc;T.net+=r.c.net;T.comm+=r.c.comm;T.get+=r.c.get;});
+  const ws1=XLSX.utils.aoa_to_sheet([
+    ["LaoH ລາວເຮັດ — ບິນລວມຮ້ານຄ້າ"],["ຮ້ານ",sh.name||""],["ຊ່ວງວັນທີ່",dbxPeriodLabel(from,to)],[],
+    ["ຈຳນວນອໍເດີ",rows.length],["ລາຄາສິນຄ້າລວມ (₭)",T.sub],["ສ່ວນຫຼຸດສິນຄ້າ ຮ້ານຮັບຜິດຊອບ (₭)",T.shopDisc],["ລາຍການຍົກເລີກ (₭)",T.canc],
+    ["ຍອດສິນຄ້າສຸດທິ ບໍ່ລວມຄ່າສົ່ງ (₭)",T.net],["Commission LaoH (₭)",T.comm],["ຮ້ານໄດ້ຮັບລວມ (₭)",T.get]
+  ]);
+  ws1["!cols"]=[{wch:38},{wch:24}];
+  XLSX.utils.book_append_sheet(wb,ws1,"ສະຫຼຸບ");
+  const oRows=[["ເລກ Order","ວັນທີ","ເວລາ","ສະຖານະ","ລາຄາສິນຄ້າລວມ (₭)","ສ່ວນຫຼຸດ (₭)","ຍົກເລີກ (₭)","ຍອດສຸດທິ (₭)","% Commission","Commission (₭)","ຮ້ານໄດ້ຮັບ (₭)"]];
+  rows.forEach(function(r){oRows.push(["#"+String(r.o.id).slice(-6),dbxDateKey(r.o.id),dbxTimeStr(r.o.id),r.o.status||"",r.c.sub,r.c.shopDisc,r.c.canc,r.c.net,r.c.pct+"%",r.c.comm,r.c.get]);});
+  oRows.push([]);oRows.push(["ລວມ","","","",T.sub,T.shopDisc,T.canc,T.net,"",T.comm,T.get]);
+  const ws2=XLSX.utils.aoa_to_sheet(oRows);
+  ws2["!cols"]=[{wch:12},{wch:12},{wch:8},{wch:22},{wch:18},{wch:12},{wch:12},{wch:14},{wch:12},{wch:14},{wch:14}];
+  XLSX.utils.book_append_sheet(wb,ws2,"ອໍເດີ");
+  const iRows=[["ເລກ Order","ສິນຄ້າ","ສີ","ໄຊສ໌","SKU ID","ບາໂຄດ","ຈຳນວນ","ລາຄາ/ຊິ້ນ (₭)","ລວມ (₭)"]];
+  rows.forEach(function(r){(r.o.items||[]).forEach(function(it){iRows.push(["#"+String(r.o.id).slice(-6),it.n||"",it.c||"",it.s||"",it.sku||"",laohItemBarcode(r.o,it),Number(it.q)||1,Number(it.p)||0,(Number(it.p)||0)*(Number(it.q)||1)]);});});
+  const ws3=XLSX.utils.aoa_to_sheet(iRows);
+  ws3["!cols"]=[{wch:12},{wch:36},{wch:12},{wch:10},{wch:22},{wch:18},{wch:8},{wch:14},{wch:14}];
+  XLSX.utils.book_append_sheet(wb,ws3,"ລາຍການສິນຄ້າ");
+  const out=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+  return new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+function openShopDailyBillModal(){
+  if(!user||user.role!=="admin"){return;} // เฉพาะซุปเปอร์แอดมิน
+  const today=dbxDateKey(Date.now());
+  const st={from:today,to:today,shopId:null,sel:{}};
+  const mod=el("div",{className:"mod","data-noswipe":"1",style:{maxWidth:"440px"},onclick:function(e){e.stopPropagation();}});
+  mod.appendChild(el("button",{className:"mcl",onclick:closeOv},"✕"));
+  mod.appendChild(el("div",{style:{fontWeight:"800",fontSize:"1rem",color:"#1A2B5F",marginBottom:"10px"}},"📑 ບິນລວມຮ້ານຄ້າ"));
+  const mkDate=function(label,key){
+    const inp=el("input",{type:"date",className:"inp",style:{marginBottom:"0"}});inp.value=st[key];
+    inp.onchange=function(){if(!inp.value)return;st[key]=inp.value;if(st.from>st.to){if(key==="from")st.to=st.from;else st.from=st.to;fromI.value=st.from;toI.value=st.to;}refreshShops();};
+    return {wrap:el("div",{style:{flex:"1"}},el("div",{style:{fontSize:".68rem",color:"#888",marginBottom:"3px"}},label),inp),inp:inp};
+  };
+  const df=mkDate("ວັນທີ ຈາກ","from"),dt=mkDate("ເຖິງ","to");const fromI=df.inp,toI=dt.inp;
+  mod.appendChild(el("div",{style:{display:"flex",gap:"8px",marginBottom:"10px"}},df.wrap,dt.wrap));
+  const shopSel=el("select",{className:"inp",style:{marginBottom:"10px"}});
+  shopSel.onchange=function(){st.shopId=shopSel.value===""?null:(shops.find(function(s){return String(s.id)===shopSel.value;})||{}).id;resetSel();refreshList();};
+  mod.appendChild(el("div",{style:{fontSize:".68rem",color:"#888",marginBottom:"3px"}},"ຮ້ານຄ້າ"));
+  mod.appendChild(shopSel);
+  const listBox=el("div",{style:{maxHeight:"38vh",overflowY:"auto",border:"1px solid #eee",borderRadius:"10px",padding:"6px",marginBottom:"10px"}});
+  mod.appendChild(listBox);
+  const sumBox=el("div",{style:{background:"#eef7f0",borderRadius:"10px",padding:"10px 12px",marginBottom:"10px",fontSize:".8rem"}});
+  mod.appendChild(sumBox);
+  const getShop=function(){return shops.find(function(s){return s.id===st.shopId;});};
+  const selectedList=function(){const sh=getShop();if(!sh)return [];return dbxOrdersFor(sh.id,st.from,st.to).filter(function(o){return st.sel[o.id];});};
+  function resetSel(){
+    st.sel={};const sh=getShop();if(!sh)return;
+    dbxOrdersFor(sh.id,st.from,st.to).forEach(function(o){st.sel[o.id]=(o.status!=="ຍົກເລີກ"&&o.status!=="ລໍຖ້າຊຳລະ");});
+  }
+  function refreshShops(){
+    const prev=st.shopId;
+    shopSel.innerHTML="";
+    const withOrders=shops.filter(function(s){return s&&!s.deleted;}).map(function(s){return {s:s,n:dbxOrdersFor(s.id,st.from,st.to).length};}).filter(function(x){return x.n>0;});
+    shopSel.appendChild(el("option",{value:""},withOrders.length?"— ເລືອກຮ້ານຄ້າ —":"ບໍ່ມີອໍເດີໃນຊ່ວງວັນທີ່ນີ້"));
+    withOrders.forEach(function(x){shopSel.appendChild(el("option",{value:String(x.s.id)},(x.s.name||"")+" ("+x.n+")"));});
+    st.shopId=withOrders.some(function(x){return x.s.id===prev;})?prev:(withOrders.length===1?withOrders[0].s.id:null);
+    shopSel.value=st.shopId==null?"":String(st.shopId);
+    resetSel();refreshList();
+  }
+  function refreshSummary(){
+    const sh=getShop();sumBox.innerHTML="";
+    if(!sh){sumBox.appendChild(el("div",{style:{color:"#888"}},"ເລືອກຮ້ານຄ້າເພື່ອເບິ່ງລາຍການ"));return;}
+    const list=selectedList();let net=0,comm=0,get=0;
+    list.forEach(function(o){const c=dbxCalc(o,sh);net+=c.net;comm+=c.comm;get+=c.get;});
+    const line=function(a,b,col,bold){return el("div",{style:{display:"flex",justifyContent:"space-between",color:col||"inherit",fontWeight:bold?"800":"400",padding:"1px 0"}},el("span",null,a),el("span",null,b));};
+    sumBox.appendChild(line("ເລືອກແລ້ວ",list.length+" ອໍເດີ"));
+    sumBox.appendChild(line("ຍອດສິນຄ້າສຸດທິ","₭"+fmt(net)));
+    sumBox.appendChild(line("Commission LaoH","-₭"+fmt(comm),"#c0392b"));
+    sumBox.appendChild(line("✅ ຮ້ານໄດ້ຮັບລວມ","₭"+fmt(get),"#1B6B3A",true));
+  }
+  function refreshList(){
+    listBox.innerHTML="";
+    const sh=getShop();
+    if(!sh){listBox.appendChild(el("div",{style:{textAlign:"center",color:"#aaa",padding:"16px",fontSize:".78rem"}},"ເລືອກຮ້ານຄ້າດ້ານເທິງ"));refreshSummary();return;}
+    const all=dbxOrdersFor(sh.id,st.from,st.to);
+    const allCb=el("input",{type:"checkbox"});allCb.checked=all.length>0&&all.every(function(o){return st.sel[o.id];});
+    allCb.onchange=function(){all.forEach(function(o){st.sel[o.id]=allCb.checked;});refreshList();};
+    listBox.appendChild(el("label",{style:{display:"flex",alignItems:"center",gap:"8px",padding:"6px 4px",fontSize:".78rem",fontWeight:"700",borderBottom:"1px solid #eee",cursor:"pointer"}},allCb,"ເລືອກທັງໝົດ ("+all.length+")"));
+    all.forEach(function(o){
+      const c=dbxCalc(o,sh);
+      const cb=el("input",{type:"checkbox"});cb.checked=!!st.sel[o.id];
+      cb.onchange=function(){st.sel[o.id]=cb.checked;refreshSummary();allCb.checked=all.every(function(x){return st.sel[x.id];});};
+      const dim=(o.status==="ຍົກເລີກ"||o.status==="ລໍຖ້າຊຳລະ");
+      listBox.appendChild(el("label",{style:{display:"flex",alignItems:"center",gap:"8px",padding:"7px 4px",borderBottom:"1px solid #f3f3f3",cursor:"pointer",opacity:dim?".6":"1"}},
+        cb,
+        el("div",{style:{flex:"1",minWidth:"0"}},
+          el("div",{style:{fontSize:".78rem",fontWeight:"700",color:"#1A2B5F"}},"#"+String(o.id).slice(-6)+" · "+dbxDateKey(o.id)+" "+dbxTimeStr(o.id)),
+          el("div",{style:{fontSize:".66rem",color:dim?"#c00":"#5D2D7A"}},o.status||"")),
+        el("div",{style:{textAlign:"right",fontSize:".78rem",fontWeight:"800",color:"#1B6B3A"}},"₭"+fmt(c.get))));
+    });
+    refreshSummary();
+  }
+  // ── ปุ่มส่งออก ──
+  const needLib=function(){if(typeof XLSX==="undefined"&&typeof html2canvas==="undefined"){toast("⏳ ກຳລັງໂຫລດ library...");return true;}return false;};
+  const fileBase=function(sh){return ("ບິນລວມ_"+(sh.name||"shop")+"_"+dbxPeriodLabel(st.from,st.to).replace(/ → /g,"_to_")).replace(/[^a-zA-Z0-9ກ-ໝ_\\-]/g,"_");};
+  const busyBtn=function(btn,label,fn){
+    btn.onclick=function(){
+      if(btn.disabled)return;
+      const sh=getShop();if(!sh){toast("⚠️ ເລືອກຮ້ານຄ້າກ່ອນ");return;}
+      const list=selectedList();if(!list.length){toast("⚠️ ເລືອກອໍເດີຢ່າງໜ້ອຍ 1 ລາຍການ");return;}
+      btn.disabled=true;const old=btn.textContent;btn.textContent="⏳ ...";
+      Promise.resolve().then(function(){return fn(sh,list);}).catch(function(e){toast("❌ "+(e&&e.message?e.message:String(e)));}).then(function(){btn.disabled=false;btn.textContent=old;});
+    };
+  };
+  const mkPdf=function(sh,list){
+    const b=dbxBuildHtml(sh,list,st.from,st.to);
+    return dbxRenderPdf(b.body,b.css).then(function(r){return {r:r,b:b};});
+  };
+  const pdfBtn=el("button",{type:"button",className:"btn btn-p",style:{width:"100%",marginBottom:"8px"}},"📄 ສ້າງ PDF ບິນລວມ (ແຊ / ດາວໂຫລດ)");
+  busyBtn(pdfBtn,"pdf",function(sh,list){
+    return mkPdf(sh,list).then(function(x){
+      return dbxDeliverFile(x.r.blob,fileBase(sh)+".pdf","application/pdf","ບິນລວມ "+(sh.name||""),"ບິນລວມ "+(sh.name||"")+" "+dbxPeriodLabel(st.from,st.to),function(){x.r.pdf.save(fileBase(sh)+".pdf");});
+    });
+  });
+  mod.appendChild(pdfBtn);
+  const waBtn=el("button",{type:"button",className:"btn",style:{width:"100%",marginBottom:"8px",background:"#25D366",color:"#fff",border:"none"}},"💬 ສົ່ງ PDF ທາງ WhatsApp ຮ້ານ");
+  busyBtn(waBtn,"wa",function(sh,list){
+    const phone=String(sh.phone||"").replace(/[^0-9]/g,"");
+    return mkPdf(sh,list).then(function(x){
+      const msg="ບິນລວມ "+(sh.name||"")+" "+dbxPeriodLabel(st.from,st.to)+" — LaoH ລາວເຮັດ";
+      const file=new File([x.r.blob],fileBase(sh)+".pdf",{type:"application/pdf"});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){
+        toast("💬 ເລືອກ WhatsApp ແລ້ວເລືອກແຊດຂອງຮ້ານ"+(phone?" ("+sh.phone+")":""));
+        return navigator.share({files:[file],title:msg,text:msg}).catch(function(e){if(e&&e.name==="AbortError")return;throw e;});
+      }
+      x.r.pdf.save(fileBase(sh)+".pdf");
+      toast("💾 ບັນທຶກ PDF ແລ້ວ — ແນບໃນ WhatsApp ຂອງຮ້ານ");
+      if(phone)window.open("https://wa.me/"+phone+"?text="+encodeURIComponent(msg),"_blank");
+    });
+  });
+  mod.appendChild(waBtn);
+  const xlBtn=el("button",{type:"button",className:"btn btn-g",style:{width:"100%"}},"📊 ດາວໂຫລດ Excel");
+  busyBtn(xlBtn,"xl",function(sh,list){
+    if(typeof XLSX==="undefined")throw new Error("ກຳລັງໂຫລດ Excel library, ລອງໃໝ່ອີກຄັ້ງ");
+    const blob=dbxExcelBlob(sh,list,st.from,st.to);
+    return dbxDeliverFile(blob,fileBase(sh)+".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","ບິນລວມ "+(sh.name||""),"ບິນລວມ "+(sh.name||""),function(){
+      const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=fileBase(sh)+".xlsx";document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
+    });
+  });
+  mod.appendChild(xlBtn);
+  showOv(mod,null);
+  refreshShops();
+}
+
 function exportMonthlyExcel(){
   if(typeof XLSX==="undefined"){toast("กำลังโหຫຼຸດ Excel library...");return;}
   const wb=XLSX.utils.book_new();
@@ -3962,7 +4266,7 @@ function buildSideMenu(){
       el("div",{style:{flex:"1",marginLeft:"10px"}},
         el("div",{style:{color:"#fff",fontWeight:"900",fontSize:"1.1rem",fontFamily:"'Playfair Display',Georgia,serif",lineHeight:"1"}},"LaoH"),
         el("div",{style:{color:"rgba(255,255,255,.8)",fontSize:".65rem",letterSpacing:"2px",fontFamily:"'Noto Sans Lao',sans-serif",fontWeight:"700",marginTop:"2px"}},"ລາວເຮັດ"),
-        el("div",{style:{color:"rgba(255,255,255,.5)",fontSize:".55rem",letterSpacing:"1px",marginTop:"3px",fontFamily:"'DM Sans',sans-serif"}},"v7.4.3")
+        el("div",{style:{color:"rgba(255,255,255,.5)",fontSize:".55rem",letterSpacing:"1px",marginTop:"3px",fontFamily:"'DM Sans',sans-serif"}},"v7.4.7")
       ),
       el("button",{style:{marginLeft:"auto",background:"none",border:"none",color:"rgba(255,255,255,.8)",fontSize:"1.3rem",cursor:"pointer"},onclick:closeSideMenu},"✕")
     ),
@@ -7510,7 +7814,7 @@ function buildNav(){
   },
     el("span",{style:{fontSize:"1.35rem",fontWeight:"900",color:"#fff",fontFamily:"'Playfair Display',Georgia,serif",lineHeight:"1.1",textShadow:"0 1px 2px rgba(0,0,0,.2)"}},"LaoH"),
     el("span",{style:{fontSize:".68rem",color:"rgba(255,255,255,.9)",letterSpacing:"2px",fontWeight:"800",fontFamily:"'Noto Sans Lao',sans-serif",lineHeight:"1.3"}},"ລາວເຮັດ"),
-    el("span",{style:{fontSize:".48rem",color:"rgba(255,255,255,.38)",fontFamily:"'DM Sans',sans-serif",letterSpacing:"0.5px",lineHeight:"1.3"}},"v7.4.3")
+    el("span",{style:{fontSize:".48rem",color:"rgba(255,255,255,.38)",fontFamily:"'DM Sans',sans-serif",letterSpacing:"0.5px",lineHeight:"1.3"}},"v7.4.7")
   );
 
   // Icon style helper
@@ -13830,7 +14134,7 @@ function renderCo(){
               homeAddress:coDl.deliveryType==="home"?{house:coDl.house,village:coDl.village,district:coDl.district,lat:coDl.lat,lng:coDl.lng}:null,
               shopId:sid==="__laoh__"?null:Number(sid),
               shopName:sh?sh.name:"LaoH",
-              items:sitems.map(function(i){return {n:i.name||i.n||"",c:i.co||i.c||"",s:i.si||i.s||"",q:i.q||1,p:i.dispPrice||i.price||0,cost:i.cost||0,preorder:i.preorder||false};}),
+              items:sitems.map(function(i){return Object.assign({n:i.name||i.n||"",c:i.co||i.c||"",s:i.si||i.s||"",q:i.q||1,p:i.dispPrice||i.price||0,cost:i.cost||0,preorder:i.preorder||false},laohItemCodes(i.id!=null?i.id:i.pid,i.name||i.n||"",i.co||i.c||"",i.si||i.s||"",sid==="__laoh__"?null:Number(sid)));}),
               subtotal:sTotal,shipping:sFee,discount:sDisc,discProd:sDiscProd,
               coupon:idx===0&&cp&&cp.type!=="shipping"?cp.code:"",
               shipCoupon:idx===0&&cpShip2?cpShip2.code:(idx===0&&cp&&cp.type==="shipping"?cp.code:""),
@@ -14351,6 +14655,7 @@ function buildStaffDashboard(){
             const priceL=document.createElement("div");priceL.style.cssText="font-size:.72rem;color:"+(isCancelled?"#bbb":"#1B6B3A")+";font-weight:600;text-decoration:"+(isCancelled?"line-through":"none")+";";priceL.textContent="₭"+fmt(i.p*i.q);
             txtDiv.appendChild(nameL);txtDiv.appendChild(priceL);
             if(prod2&&prod2.id){const bcL=document.createElement("div");bcL.style.cssText="font-size:.6rem;color:#888;";bcL.textContent="ID: "+String(prod2.id).slice(-6);txtDiv.appendChild(bcL);}
+            {const _bc2=laohItemBarcode(o,i);if(_bc2){const bcX=document.createElement("div");bcX.style.cssText="font-size:.62rem;color:#5D2D7A;font-family:monospace;word-break:break-all;";bcX.textContent="🔖 "+_bc2;txtDiv.appendChild(bcX);}}
             irow.appendChild(txtDiv);
             if(o.status!==COMPLETE_STATUS&&o.status!=="ຍົກເລີກ"){
               const cancelKey=i.n+(i.c||"")+(i.s||"");
@@ -16095,6 +16400,7 @@ function openEditOrderItemsModal(o){
       if(!(q>=1)){toast(_lang==="lo"?"ກະລຸນາໃສ່ຈຳນວນ":"Enter quantity");return;}
       if(!(price>=0)||isNaN(price)){toast(_lang==="lo"?"ກະລຸນາໃສ່ລາຄາ":"Enter price");return;}
       const newItem={n:x.name||"",pid:x.id,c:cSel.value||"",s:sSel.value||"",q:q,p:price,cost:Number(x.cost)||0,preorder:false,shopId:x.shopId||null,shopName:o.shopName||"",added:true};
+      Object.assign(newItem,laohItemCodes(x.id,x.name,newItem.c,newItem.s,x.shopId));
       const key=_orderItemKey(newItem);
       const clash=(o.items||[]).some(function(it,idx){return !removed[idx]&&_orderItemKey(it)===key;})||added.some(function(a){return _orderItemKey(a)===key;});
       if(clash){toast(_lang==="lo"?"ມີລາຍການນີ້ໃນບິນແລ້ວ — ເລືອກສີ/ໄຊສ໌ອື່ນ ຫຼື ລຶບລາຍການເດີມກ່ອນ":"This item is already in the bill — pick another color/size or remove the old one first");return;}
@@ -16188,6 +16494,7 @@ function buildShopOrdersSection(){
     const sCnt={};shopFilteredOrders.forEach(o=>sCnt[o.status]=(sCnt[o.status]||0)+1);
     return el("div",null,
       isSuperAdmin?el("button",{style:{width:"100%",padding:"10px",borderRadius:"10px",background:"linear-gradient(135deg,#1a7a3a,#27ae60)",color:"#fff",fontWeight:"700",fontSize:".85rem",cursor:"pointer",fontFamily:"inherit",marginBottom:"10px",border:"none"},onclick:function(){exportMonthlyExcel();}},"📊 ດາວໂຫຼດລາຍງານ Excel"):null,
+      isSuperAdmin?el("button",{style:{width:"100%",padding:"10px",borderRadius:"10px",background:"linear-gradient(135deg,#5D2D7A,#8E44AD)",color:"#fff",fontWeight:"700",fontSize:".85rem",cursor:"pointer",fontFamily:"inherit",marginBottom:"10px",border:"none"},onclick:function(){openShopDailyBillModal();}},"📑 ບິນລວມຮ້ານຄ້າ (ເລືອກອໍເດີ)"):null,
       isSuperAdmin?(function(){
         const srch=document.createElement("input");
         srch.className="inp";
@@ -16425,6 +16732,7 @@ function buildShopOrdersSection(){
                   const textDiv=el("div",{style:{flex:"1",minWidth:"0"}});
                   textDiv.appendChild(el("div",{style:{fontSize:".75rem",color:isCancelled?"#999":"#1A1020",fontWeight:"500",whiteSpace:"nowrap",overflow:"hidden",textOverflow:isCancelled?"line-through ellipsis":"ellipsis",textDecoration:isCancelled?"line-through":"none"}},(i.preorder?"📦 ":"")+(prod&&prod.id?"#"+prod.id+" ":"")+(i.n||"")+(i.c?" ("+i.c+(i.s?"/"+i.s:"")+")":" ")+"×"+i.q));
                   textDiv.appendChild(el("div",{style:{fontSize:".72rem",color:isCancelled?"#bbb":"#1B6B3A",fontWeight:"600",textDecoration:isCancelled?"line-through":"none"}},"₭"+fmt(i.p*i.q)));
+                  {const _bc=laohItemBarcode(o,i);if(_bc)textDiv.appendChild(el("div",{style:{fontSize:".62rem",color:"#5D2D7A",fontFamily:"monospace",wordBreak:"break-all"}},"🔖 "+_bc));}
                   row.appendChild(textDiv);
                   if((isSuperAdmin||isShop)&&o.status!=="ອໍເດີສຳເລັດແລ້ວ"&&o.status!=="ຍົກເລີກ"){
                     const cancelKey=i.n+(i.c||"")+(i.s||"");
@@ -20472,6 +20780,7 @@ function buildAdminTab(){
                   showOv(mod,null);
                 }
               },"📋 "+(_lang==="lo"?"ໂພສ":"Posts")),
+              el("button",{style:{padding:"6px 10px",borderRadius:"8px",border:"1.5px solid #1A2B5F",background:"#EEF1FA",cursor:"pointer",fontSize:".72rem",fontFamily:"inherit",color:"#1A2B5F"},onclick:function(){laohShowShopProductsReadonly(sh);}},"📦 "+(_lang==="lo"?"ສິນຄ້າ":"Products")),
               el("button",{style:{padding:"6px 10px",borderRadius:"8px",border:"1.5px solid #c00",background:"none",cursor:"pointer",fontSize:".72rem",fontFamily:"inherit",color:"#c00"},onclick:function(){deleteFromCloud("shops",sh.id);shops.splice(i,1);render();}},"🗑")
             ),
             (function(){
@@ -22687,7 +22996,7 @@ function buildAdminTab(){
           homeAddress:ad.deliveryType==="home"?{house:ad.house,village:ad.village,district:ad.district,lat:null,lng:null}:null,
           shopId:sid==="__laoh__"?null:Number(sid),
           shopName:sitems[0].shopName||"LaoH",
-          items:sitems.map(function(i){return {n:i.name,c:i.c||"",s:i.s||"",q:i.q,p:i.p,cost:i.cost||0,preorder:i.preorder||false};}),
+          items:sitems.map(function(i){return Object.assign({n:i.name,c:i.c||"",s:i.s||"",q:i.q,p:i.p,cost:i.cost||0,preorder:i.preorder||false},laohItemCodes(i.pid,i.name,i.c||"",i.s||"",sid==="__laoh__"?null:Number(sid)));}),
           subtotal:sTotal,shipping:0,discount:sDisc,discProd:sDisc,
           coupon:idx===0&&matchedCps.length>0?matchedCps.map(function(m){return m.code;}).join(", "):"",
           couponIssuer:idx===0&&sDisc>0?((matchedCp&&matchedCp.issuer)||"shop"):"",
@@ -23372,6 +23681,200 @@ function _loadZXing(cb){
   }
   tryLoad(0);
 }
+// ════════════════════════════════════════════════════════════════════════
+// (v746) ປະຫວັດການປ່ຽນເລກບາໂຄດ + ໜ້າເບິ່ງສິນຄ້າຂອງຮ້ານ (ອ່ານຢ່າງດຽວ) ສຳລັບ Super Admin
+// - barcodeHistory ເປັນຂໍ້ມູນເສີມໃນເອກະສານສິນຄ້າ (prods) — ເພີ່ມຕໍ່ທ້າຍເທົ່ານັ້ນ ບໍ່ມີການແກ້/ລຶບປະຫວັດ
+// ════════════════════════════════════════════════════════════════════════
+function laohBarcodeHistoryFor(p,newBarcodes,skus){
+  try{
+    const oldB=(p&&p.barcodes)||{},nw=newBarcodes||{};
+    const prev=Array.isArray(p&&p.barcodeHistory)?p.barcodeHistory:[];
+    const keys={};Object.keys(oldB).forEach(function(k){keys[k]=1;});Object.keys(nw).forEach(function(k){keys[k]=1;});
+    const by=(user&&user.role==="admin")?"ແອດມິນ":((user&&(user.name||user.username))||"ຮ້ານ");
+    const add=[];const now=Date.now();
+    Object.keys(keys).forEach(function(k){
+      const o=String(oldB[k]==null?"":oldB[k]).trim(),n=String(nw[k]==null?"":nw[k]).trim();
+      if(o!==n)add.push({at:now,k:k,sku:(skus&&skus[k])||((p&&p.skus&&p.skus[k])||""),from:o,to:n,by:by});
+    });
+    if(!add.length)return prev;
+    return add.concat(prev).slice(0,200);
+  }catch(e){return Array.isArray(p&&p.barcodeHistory)?p.barcodeHistory:[];}
+}
+function laohHasBarcodeHistory(p,k){
+  return !!(p&&Array.isArray(p.barcodeHistory)&&p.barcodeHistory.some(function(h){return h&&h.k===k;}));
+}
+function laohFmtDT(ts){const d=new Date(Number(ts));const z=function(n){return String(n).padStart(2,"0");};return z(d.getDate())+"/"+z(d.getMonth()+1)+"/"+d.getFullYear()+" "+z(d.getHours())+":"+z(d.getMinutes());}
+// ໜ້າປະຫວັດ (ເບິ່ງຢ່າງດຽວ) — k=ກະແຈ "ສີ|ໄຊສ໌" ຖ້າບໍ່ໃສ່ = ທຸກລາຍການ; backFn=ຟັງຊັນກັບຄືນ
+function laohShowBarcodeHistory(p,k,backFn){
+  const mod=el("div",{className:"mod","data-noswipe":"1",onclick:function(e){e.stopPropagation();},style:{maxWidth:"420px",maxHeight:"82vh",overflowY:"auto"}});
+  mod.appendChild(el("button",{className:"mcl",onclick:function(){if(backFn)backFn();else closeOv();}},"✕"));
+  mod.appendChild(el("div",{style:{fontWeight:"800",fontSize:".95rem",color:"#1A2B5F",marginBottom:"4px"}},"🕘 ປະຫວັດການປ່ຽນບາໂຄດ"));
+  mod.appendChild(el("div",{style:{fontSize:".72rem",color:"#6B8F75",marginBottom:"10px"}},(p&&p.name)||""));
+  const list=((p&&p.barcodeHistory)||[]).filter(function(h){return h&&(k==null||h.k===k);});
+  if(!list.length){mod.appendChild(el("div",{style:{textAlign:"center",color:"#aaa",padding:"16px",fontSize:".78rem"}},"ຍັງບໍ່ມີປະຫວັດການປ່ຽນ"));}
+  list.forEach(function(h){
+    const lbl=(h.k&&h.k!=="|")?h.k.replace("|"," / ").replace(/ \/ $/,"").replace(/^ \/ /,""):"";
+    mod.appendChild(el("div",{style:{borderBottom:"1px solid #eee",padding:"7px 2px",fontSize:".76rem"}},
+      el("div",{style:{display:"flex",justifyContent:"space-between",color:"#888",fontSize:".68rem"}},el("span",null,laohFmtDT(h.at)),el("span",null,h.by||"")),
+      (lbl||h.sku)?el("div",{style:{fontSize:".68rem",color:"#5D2D7A",marginTop:"2px"}},[lbl,h.sku].filter(Boolean).join(" · ")):null,
+      el("div",{style:{marginTop:"2px",wordBreak:"break-all"}},
+        el("span",{style:{color:"#c0392b",textDecoration:h.from?"line-through":"none"}},h.from||"(ວ່າງ)"),
+        " → ",
+        el("b",{style:{color:"#1B6B3A"}},h.to||"(ລຶບອອກ)"))));
+  });
+  showOv(mod,null);
+}
+// ໜ້າລາຍລະອຽດສິນຄ້າ ແບບອ່ານຢ່າງດຽວ
+function laohShowProductReadonly(p,backFn){
+  const mod=el("div",{className:"mod","data-noswipe":"1",onclick:function(e){e.stopPropagation();},style:{maxWidth:"440px",maxHeight:"86vh",overflowY:"auto"}});
+  mod.appendChild(el("button",{className:"mcl",onclick:function(){if(backFn)backFn();else closeOv();}},"✕"));
+  const imgs=(p.imgs&&p.imgs.length?p.imgs:(p.img?[p.img]:[])).filter(function(u){return u&&typeof u==="string"&&u.indexOf("http")===0;});
+  if(imgs.length){
+    const row=el("div",{style:{display:"flex",gap:"6px",overflowX:"auto",marginBottom:"8px"}});
+    imgs.slice(0,8).forEach(function(u){row.appendChild(el("img",{src:u,style:{height:"110px",borderRadius:"10px",objectFit:"cover",flex:"0 0 auto"}}));});
+    mod.appendChild(row);
+  }
+  mod.appendChild(el("div",{style:{fontWeight:"800",fontSize:"1rem",color:"#1A2B5F"}},p.name||""));
+  mod.appendChild(el("div",{style:{fontSize:".7rem",color:"#6B8F75",marginBottom:"8px"}},"👁 ເບິ່ງຢ່າງດຽວ · ID "+p.id+(p.cat?" · "+p.cat:"")+(p.subCat?" / "+p.subCat:"")));
+  const kv=function(a,b,col){return el("div",{style:{display:"flex",justifyContent:"space-between",gap:"10px",padding:"3px 0",fontSize:".78rem",borderBottom:"1px solid #f3f3f3"}},el("span",{style:{color:"#888"}},a),el("span",{style:{fontWeight:"700",color:col||"#1A2B5F",textAlign:"right"}},b));};
+  mod.appendChild(kv("ລາຄາ","₭"+fmt(p.price||0)));
+  if(p.cost)mod.appendChild(kv("ຕົ້ນທຶນ","₭"+fmt(p.cost)));
+  mod.appendChild(kv("ສະຖານະ",p.saleClosed?"ປິດຂາຍ":"ເປີດຂາຍ",p.saleClosed?"#c00":"#1B6B3A"));
+  mod.appendChild(kv("ຮັບປ່ຽນ/ຄືນ",p.refundable?"ໄດ້":"ບໍ່ໄດ້"));
+  mod.appendChild(kv("Pre-order",p.allowPreorder?("ເປີດ ("+(p.preorderDays||"")+" ມື້)"):"ປິດ"));
+  if(p.boxSize)mod.appendChild(kv("ຂະໜາດກ່ອງ",String(p.boxSize)));
+  // ຕາຕະລາງສີ/ໄຊສ໌: SKU · ບາໂຄດ · ສະຕັອກ
+  const cs=(p.colors&&p.colors.length)?p.colors:[""],sz=(p.sizes&&p.sizes.length)?p.sizes:[""];
+  const skus=(p.skus&&Object.keys(p.skus).length)?p.skus:_generateSkus(p.id,p.colors||[],p.sizes||[]);
+  mod.appendChild(el("div",{style:{fontWeight:"700",fontSize:".8rem",color:"#1A2B5F",margin:"12px 0 4px"}},"🔖 SKU · ບາໂຄດ · ສະຕັອກ"));
+  cs.forEach(function(c){sz.forEach(function(s){
+    const k=c+"|"+s;const lbl=[c,s].filter(Boolean).join(" / ")||"ສິນຄ້າ";
+    const bc=(p.barcodes&&p.barcodes[k])||"";
+    const row=el("div",{style:{background:"#F7F5FB",borderRadius:"10px",padding:"7px 9px",marginBottom:"6px",fontSize:".74rem"}},
+      el("div",{style:{display:"flex",justifyContent:"space-between",fontWeight:"700",color:"#1A2B5F"}},el("span",null,lbl),el("span",{style:{color:"#1B6B3A"}},"📦 "+((p.stock&&p.stock[k])||0))),
+      el("div",{style:{fontFamily:"monospace",color:"#888",fontSize:".68rem",wordBreak:"break-all"}},"SKU: "+(skus[k]||"-")),
+      el("div",{style:{fontFamily:"monospace",color:bc?"#1A2B5F":"#bbb",wordBreak:"break-all"}},"Barcode: "+(bc||"-")));
+    if(laohHasBarcodeHistory(p,k)){
+      row.appendChild(el("button",{type:"button",style:{marginTop:"4px",background:"#fff",border:"1px solid #5D2D7A",color:"#5D2D7A",borderRadius:"8px",padding:"2px 9px",fontSize:".66rem",cursor:"pointer",fontFamily:"inherit"},onclick:function(){laohShowBarcodeHistory(p,k,function(){laohShowProductReadonly(p,backFn);});}},"🕘 ປະຫວັດ"));
+    }
+    mod.appendChild(row);
+  });});
+  if(p.desc)mod.appendChild(el("div",{style:{marginTop:"10px",fontSize:".76rem",color:"#444",whiteSpace:"pre-wrap"}},el("b",null,"ລາຍລະອຽດ: "),p.desc));
+  if(p.usage)mod.appendChild(el("div",{style:{marginTop:"8px",fontSize:".76rem",color:"#444",whiteSpace:"pre-wrap"}},el("b",null,"ວິທີໃຊ້: "),p.usage));
+  showOv(mod,null);
+}
+// ລາຍການສິນຄ້າທັງໝົດຂອງຮ້ານ (ອ່ານຢ່າງດຽວ, ແອດມິນເທົ່ານັ້ນ)
+function laohShowShopProductsReadonly(sh){
+  if(!user||user.role!=="admin")return;
+  const mod=el("div",{className:"mod","data-noswipe":"1",onclick:function(e){e.stopPropagation();},style:{maxWidth:"440px",maxHeight:"86vh",overflowY:"auto"}});
+  mod.appendChild(el("button",{className:"mcl",onclick:closeOv},"✕"));
+  const all=prods.filter(function(p){return p&&String(p.shopId)===String(sh.id);});
+  mod.appendChild(el("div",{style:{fontWeight:"800",fontSize:".98rem",color:"#1A2B5F"}},"📦 ສິນຄ້າທັງໝົດ — "+(sh.name||"")));
+  mod.appendChild(el("div",{style:{fontSize:".7rem",color:"#6B8F75",marginBottom:"8px"}},all.length+" ລາຍການ · 👁 ເບິ່ງຢ່າງດຽວ ແກ້ໄຂບໍ່ໄດ້"));
+  const inp=document.createElement("input");inp.className="inp";inp.placeholder="🔍 ຊື່ · SKU · ບາໂຄດ";inp.style.marginBottom="8px";
+  mod.appendChild(inp);
+  const box=el("div",null);mod.appendChild(box);
+  const back=function(){laohShowShopProductsReadonly(sh);};
+  function draw(){
+    box.innerHTML="";
+    const q=(inp.value||"").toLowerCase().trim();
+    const list=all.filter(function(p){
+      if(!q)return true;
+      if(String(p.name||"").toLowerCase().indexOf(q)!==-1)return true;
+      if(p.skus&&Object.values(p.skus).some(function(v){return String(v).toLowerCase().indexOf(q)!==-1;}))return true;
+      if(p.barcodes&&Object.values(p.barcodes).some(function(v){return String(v||"").toLowerCase().indexOf(q)!==-1;}))return true;
+      return false;
+    });
+    if(!list.length){box.appendChild(el("div",{style:{textAlign:"center",color:"#aaa",padding:"16px",fontSize:".78rem"}},all.length?"ບໍ່ພົບສິນຄ້າ":"ຮ້ານນີ້ຍັງບໍ່ມີສິນຄ້າ"));return;}
+    list.forEach(function(p){
+      const tot=Object.values(p.stock||{}).reduce(function(s,n){return s+(Number(n)||0);},0);
+      const im=(p.imgs&&p.imgs[0])||p.img||"";
+      box.appendChild(el("div",{style:{display:"flex",gap:"9px",alignItems:"center",padding:"7px 4px",borderBottom:"1px solid #eee",cursor:"pointer"},onclick:function(){laohShowProductReadonly(p,back);}},
+        (typeof im==="string"&&im.indexOf("http")===0)?el("img",{src:im,style:{width:"44px",height:"44px",borderRadius:"8px",objectFit:"cover",flex:"0 0 auto"}}):el("div",{style:{width:"44px",height:"44px",borderRadius:"8px",background:"#eee",flex:"0 0 auto",display:"flex",alignItems:"center",justifyContent:"center"}},"📦"),
+        el("div",{style:{flex:"1",minWidth:"0"}},
+          el("div",{style:{fontSize:".8rem",fontWeight:"700",color:"#1A2B5F",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},p.name||""),
+          el("div",{style:{fontSize:".68rem",color:p.saleClosed?"#c00":"#6B8F75"}},"₭"+fmt(p.price||0)+" · 📦 "+tot+(p.saleClosed?" · ປິດຂາຍ":""))),
+        el("span",{style:{color:"#bbb"}},"›")));
+    });
+  }
+  inp.oninput=draw;draw();
+  showOv(mod,null);
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// (v747) ບາໂຄດ/SKU ຂອງສິນຄ້າໃນບິນ — ອໍເດີໃໝ່ເກັບ sku + bc (ເລກບາໂຄດ ນະຕອນສັ່ງ) ເປັນຂໍ້ມູນເສີມ
+//  • ກ່ອນສິນຄ້າອອກຈາກຮ້ານ: ສະແດງບາໂຄດລ່າສຸດຂອງສິນຄ້າ (ຕາມ sku ຫຼື ຕາມປະຫວັດການປ່ຽນເລກ)
+//  • ຕັ້ງແຕ່ "ສິນຄ້າອອກຈາກຮ້ານແລ້ວ" ເປັນຕົ້ນໄປ: ລັອກ ໃຊ້ເລກທີ່ບັນທຶກໄວ້ເທົ່ານັ້ນ ບໍ່ປ່ຽນອີກ
+// ════════════════════════════════════════════════════════════════════════
+function laohItemCodes(pid,name,c,s,shopId){
+  try{
+    let p=null;
+    if(pid!=null&&pid!=="")p=prods.find(function(x){return x&&String(x.id)===String(pid);});
+    if(!p&&name){
+      const m=prods.filter(function(x){return x&&x.name===name&&(shopId==null||String(x.shopId)===String(shopId));});
+      if(m.length===1)p=m[0];
+    }
+    if(!p)return {};
+    const k=(c||"")+"|"+(s||"");
+    const skus=(p.skus&&Object.keys(p.skus).length)?p.skus:_generateSkus(p.id,p.colors||[],p.sizes||[]);
+    const out={};
+    if(skus[k])out.sku=String(skus[k]);
+    const bc=(p.barcodes&&p.barcodes[k])?String(p.barcodes[k]).trim():"";
+    if(bc)out.bc=bc;
+    return out;
+  }catch(e){return {};}
+}
+function laohOrderBarcodeLocked(o){
+  const i=STS.indexOf(o&&o.status),lk=STS.indexOf("ສິນຄ້າອອກຈາກຮ້ານແລ້ວ");
+  return i>=0&&lk>=0&&i>=lk;
+}
+// ຄືນເລກບາໂຄດທີ່ຈະສະແດງໃນບິນ ("" ຖ້າບໍ່ມີ)
+function laohItemBarcode(o,it){
+  try{
+    if(!it)return "";
+    const stored=it.bc?String(it.bc).trim():"";
+    if(laohOrderBarcodeLocked(o))return stored;
+    const k=(it.c||"")+"|"+(it.s||"");
+    const shopP=prods.filter(function(x){return x&&(o.shopId==null||String(x.shopId)===String(o.shopId));});
+    // (ກ) ຫາດ້ວຍ SKU ID — ຕົວຢືນຢັນຫຼັກ ປ່ຽນບໍ່ໄດ້
+    if(it.sku){
+      for(let a=0;a<prods.length;a++){
+        const x=prods[a];if(!x||!x.skus)continue;
+        const kk=Object.keys(x.skus).find(function(q){return x.skus[q]===it.sku;});
+        if(kk!==undefined)return String((x.barcodes&&x.barcodes[kk])||"").trim();
+      }
+      return stored;
+    }
+    // (ຂ) ມີແຕ່ເລກບາໂຄດທີ່ບັນທຶກໄວ້ — ຕາມປະຫວັດການປ່ຽນເລກໄປຫາເລກປັດຈຸບັນ
+    if(stored){
+      const cur=function(code){return shopP.some(function(x){return x.barcodes&&Object.keys(x.barcodes).some(function(q){return String(x.barcodes[q]||"").trim()===code;});});};
+      let code=stored,n=0;
+      while(!cur(code)&&n<10){
+        let nxt=null,at=-1;
+        shopP.forEach(function(x){(x.barcodeHistory||[]).forEach(function(h){if(h&&String(h.from)===code&&h.to&&h.at>at){nxt=String(h.to);at=h.at;}});});
+        if(!nxt)break;code=nxt;n++;
+      }
+      return cur(code)?code:stored;
+    }
+    // (ຄ) ອໍເດີເກົ່າທີ່ບໍ່ມີ sku/bc — ຈັບຄູ່ຈາກຊື່+ຮ້ານ ຖ້າພົບຊິ້ນດຽວເທົ່ານັ້ນ (ບໍ່ເດົາ)
+    const m=shopP.filter(function(x){return x.name===it.n;});
+    if(m.length===1)return String((m[0].barcodes&&m[0].barcodes[k])||"").trim();
+    return "";
+  }catch(e){return it&&it.bc?String(it.bc):"";}
+}
+// HTML ຂອງແທ່ງບາໂຄດ + ຕົວເລກ (ວາດໃນເຄື່ອງດ້ວຍ JsBarcode) — ຖ້າບໍ່ມີ library ຫຼື ເລກບໍ່ຮອງຮັບ ສະແດງແຕ່ຕົວເລກ
+function laohBarcodeHtml(code,h){
+  code=String(code==null?"":code).trim();if(!code)return "";
+  try{
+    if(typeof JsBarcode!=="undefined"){
+      const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+      JsBarcode(svg,code,{format:"CODE128",width:1.5,height:h||26,displayValue:true,fontSize:10,margin:0,textMargin:1});
+      return "<div style='margin-top:3px'>"+svg.outerHTML+"</div>";
+    }
+  }catch(e){}
+  return "<div style='font-family:monospace;font-size:.7rem;color:#555;margin-top:2px'>🔖 "+dbxEsc(code)+"</div>";
+}
+
 function _generateSkus(prodId,colors,sizes){
   var skus={};var cs=colors&&colors.length?colors:[""];var sz=sizes&&sizes.length?sizes:[""];
   cs.forEach(function(c){sz.forEach(function(s){
@@ -23520,6 +24023,7 @@ function applyExcelImport(parsedRows,toUpdate,toCreate,toDelete,isShopUser){
       const updated=Object.assign({},existing,{
         name:r.name,cat:r.cat||existing.cat,subCat:r.subCat,price:r.price,cost:r.cost,
         colors:r.colors,sizes:r.sizes,stock:r.stock,barcodes:r.barcodes||existing.barcodes||{},
+        barcodeHistory:laohBarcodeHistoryFor(existing,r.barcodes||existing.barcodes||{},existing.skus),
         skus:(function(){const ex=existing.skus||{};const merged=Object.assign({},ex,r.skus||{});// fill missing combos
           r.colors.forEach(function(c){r.sizes.forEach(function(s){const k=c+"|"+s;if(!merged[k]){const g=_generateSkus(existing.id,[c],[s]);merged[k]=g[k]||"";}});});return merged;})(),
         refundable:r.refundable,allowPreorder:r.allowPreorder,preorderDays:r.preorderDays,
@@ -23866,6 +24370,7 @@ function showEditProd(p){
         _loadZXing(doScan);
       };
       row.appendChild(inp);row.appendChild(scanB);
+      if(laohHasBarcodeHistory(p,cb.k)){row.appendChild(el("button",{type:"button",title:"ປະຫວັດບາໂຄດ",style:{background:"#fff",color:"#5D2D7A",border:"1px solid #5D2D7A",borderRadius:"8px",padding:"5px 8px",fontSize:".7rem",cursor:"pointer"},onclick:function(){laohShowBarcodeHistory(p,cb.k,function(){showOv(modal,null);});}},"🕘"));}
       wrap.appendChild(row);
       barcodeSection.appendChild(wrap);
     });
@@ -24034,6 +24539,7 @@ function showEditProd(p){
         desc:fm.desc||"",usage:fm.usage||"",relatedIds:fm.relatedIds||[],
         boxSize:fm.boxSize||"",refundable:fm.refundable||false,allowPreorder:fm.allowPreorder||false,preorderDays:fm.preorderDays||"10-15",shareGraphicUrl:fm.shareGraphicUrl||null,shareVideoUrl:fm.shareVideoUrl||null,changeLog:newLog,
         barcodes:fm.barcodes||{},
+        barcodeHistory:laohBarcodeHistoryFor(p,fm.barcodes||{},p.skus),
         skus:(function(){const existing=p.skus||{};const merged=_generateSkus(p.id,cs,sz);Object.keys(merged).forEach(function(k){if(existing[k])merged[k]=existing[k];});return merged;})()
       });
       prods=prods.map(function(x){return x.id===p.id?updated:x;});

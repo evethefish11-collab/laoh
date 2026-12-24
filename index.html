@@ -28,7 +28,7 @@ if(/Android/i.test(navigator.userAgent)){
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Lao:wght@100;200;300;400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <!-- Firebase disabled during development -->
-<!-- LaoH Marketplace v738 -->
+<!-- LaoH Marketplace v743 -->
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{font-family:"Noto Sans Lao","Noto Lao","DM Sans",sans-serif;font-weight:600;background:#F0F7F2;color:#1A2B5F;overflow-x:hidden}
@@ -489,6 +489,48 @@ async function serverVerifyLogin(username,password,loginMode){
   }
 }
 // ── ตัวแสดง "กำลังตรวจสอบข้อมูลก่อนล็อกอิน" (นาฬิกาทรายหมุน) ระหว่างที่รอเซิร์ฟเวอร์ตอบกลับ ──
+// (v741) ตรวจว่าลูกค้าที่ล็อกอินอยู่ "มีบัตรผ่าน (token) ของ Firebase จริง" — กฎ Firestore ให้สร้างออเดอร์ได้เฉพาะลูกค้าที่มี token ตรงกับบัญชี (uid = "user_"+id)
+// ลูกค้าที่ล็อกอินค้างมานาน (เปิดแอปแล้วกู้ชื่อจากเครื่อง) อาจไม่มี token → ออเดอร์ถูกปฏิเสธเงียบๆ ทั้งที่ลูกค้าโอนเงินแล้ว
+// คืน true = ผ่าน/ไม่ต้องตรวจ, false = ต้องล็อกอินใหม่ — ถ้าเกิดข้อผิดพลาดที่ไม่คาดคิดจะคืน true เสมอ (ไม่บล็อกลูกค้าโดยไม่จำเป็น)
+async function laohCustomerAuthOk(){
+  try{
+    if(!user||user.role!=="c"||user.isShopViewer)return true;
+    if(!authInstance||!db)return true;
+    // เพิ่งสมัครสมาชิก — รอให้ล็อกอิน Firebase อัตโนมัติหลังสมัครเสร็จก่อน (สูงสุด 8 วินาที)
+    if(window._regAuthPromise){
+      try{await Promise.race([window._regAuthPromise,new Promise(function(r){setTimeout(r,8000);})]);}catch(e){}
+    }
+    let cu=authInstance.currentUser;
+    if(!cu){
+      // Firebase อาจกำลังกู้ session เก่าอยู่ ให้รอสถานะแรกสูงสุด 3 วินาที
+      cu=await new Promise(function(res){
+        let done=false,un=null;
+        const fin=function(u){if(done)return;done=true;try{if(un)un();}catch(e){}res(u);};
+        try{un=authInstance.onAuthStateChanged(function(u){fin(u);});}catch(e){fin(authInstance.currentUser);return;}
+        setTimeout(function(){fin(authInstance.currentUser);},3000);
+      });
+    }
+    return !!cu&&String(cu.uid)==="user_"+String(user.id);
+  }catch(e){return true;}
+}
+function laohShowReloginModal(){
+  const mod=el("div",{className:"mod","data-noswipe":"1",style:{textAlign:"center",maxWidth:"330px"},onclick:function(e){e.stopPropagation();}},
+    el("div",{style:{fontSize:"2rem",marginBottom:"8px"}},"🔐"),
+    el("div",{style:{fontWeight:"800",fontSize:"1rem",color:"#1A2B5F",marginBottom:"8px"}},_ct("ເຊສຊັນໝົດອາຍຸ","เซสชันหมดอายุ","Session expired")),
+    el("div",{style:{fontSize:".82rem",color:"#4a4a6a",marginBottom:"16px",lineHeight:"1.6"}},_ct(
+      "ກະລຸນາອອກຈາກລະບົບແລ້ວເຂົ້າໃໝ່ ຈາກນັ້ນກົດສັ່ງຊື້ອີກຄັ້ງ ເພື່ອໃຫ້ອໍເດີບັນທຶກໄດ້ (ສິນຄ້າໃນກະຕ່າຍັງຢູ່ຄືເກົ່າ ແລະ ກະລຸນາແນບສລິບເດີມອີກຄັ້ງ)",
+      "กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ จากนั้นกดสั่งซื้ออีกครั้งเพื่อให้ออเดอร์บันทึกได้ (สินค้าในตะกร้ายังอยู่เหมือนเดิม และกรุณาแนบสลิปเดิมอีกครั้ง)",
+      "Please log out and log in again, then place your order once more so it can be saved (your cart stays as it is; please attach the same slip again)")),
+    el("button",{className:"btn btn-p",style:{width:"100%",marginBottom:"8px"},onclick:function(){
+      try{if(authInstance)authInstance.signOut();}catch(e){}
+      user=null;_checkoutCart=null;view="shop";
+      try{localStorage.removeItem("laoh_session");}catch(e){}
+      closeOv();render();showAuth("login");
+    }},_ct("ອອກຈາກລະບົບ ແລະ ເຂົ້າສູ່ລະບົບໃໝ່","ออกจากระบบและเข้าสู่ระบบใหม่","Log out and log in again")),
+    el("button",{className:"btn btn-g",style:{width:"100%"},onclick:closeOv},_ct("ປິດ","ปิด","Close"))
+  );
+  showOv(mod,null);
+}
 function showLoginCheckingOverlay(){
   if(document.getElementById("loginCheckingOv"))return;
   const ov=el("div",{id:"loginCheckingOv",style:{position:"fixed",inset:"0",background:"rgba(0,0,0,.55)",zIndex:"400",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:"14px"}});
@@ -1509,7 +1551,7 @@ function stopMsgUnreadListener(){
 }
 
 // ── ສ້າງ notification ສ່ງໃຫ້ຜູ້ຮັບ ──
-function pushNotif(toUid,toRole,type,title,body,orderId){
+function pushNotif(toUid,toRole,type,title,body,orderId,extra){
   if(!db)return;
   if(!toUid&&!toRole)return;
   // ── ໃຊ້ ID ເປັນ integer ເຂົ້ມ (ບໍ່ໃຊ້ Math.random ທີ່ໃຫ້ທສນິຍົມ) ──
@@ -1517,12 +1559,14 @@ function pushNotif(toUid,toRole,type,title,body,orderId){
   const n={id:nid,toUid:toUid?String(toUid):null,toRole:toRole||null,
     type:type,title:title,body:body||"",orderId:orderId||null,
     at:new Date().toISOString(),read:false};
+  // (v741) ข้อมูลเสริมที่แนบกับแจ้งเตือน (เช่น สำเนาออเดอร์สำหรับแอดมินกู้คืน) — ไม่ส่ง extra = ทำงานเหมือนเดิมทุกประการ
+  if(extra&&typeof extra==="object"){try{Object.keys(extra).forEach(function(k){n[k]=extra[k];});}catch(e){}}
   try{db.collection("notifications").doc(nid).set(n);}catch(e){}
 }
 
 // ── ສ່ງ notification ໃຫ້ admin ສະເໝີ push ໂດຍ role ── (admin ບໍ່ຢູ່ໃນ users array)
-function pushNotifAdmin(type,title,body,orderId){
-  pushNotif(null,"admin",type,title,body,orderId);
+function pushNotifAdmin(type,title,body,orderId,extra){
+  pushNotif(null,"admin",type,title,body,orderId,extra);
 }
 
 // ── start Firestore realtime listener ສຳລັບ unread count ──
@@ -1743,6 +1787,46 @@ function showNotifModal(){
                 if(card)modal.appendChild(card);
               } else {
                 modal.appendChild(el("div",{style:{textAlign:"center",color:"#888",padding:"20px 0",fontSize:".8rem"}},"⚠️ ບໍ່ພົບຂໍ້ມູນ Order — ກວດສອບໃນແຖບ 🚚 ຄຳສັ່ງ"));
+                // (v741) ถ้าแจ้งเตือนมีสำเนาออเดอร์แนบมา (ลูกค้ากดสั่งแล้วแต่บันทึกไม่เข้าระบบ) → แสดงรายละเอียด + ปุ่มกู้ออเดอร์เข้าระบบ
+                if(user&&user.role==="admin"&&n.orderData&&n.orderData.id){
+                  const od=n.orderData;
+                  const rb=el("div",{style:{background:"#FFF8E1",border:"1.5px solid #FFB74D",borderRadius:"12px",padding:"12px",marginBottom:"10px"}});
+                  rb.appendChild(el("div",{style:{fontWeight:"800",fontSize:".82rem",color:"#E65100",marginBottom:"6px"}},"🛟 ອໍເດີນີ້ຍັງບໍ່ເຂົ້າລະບົບ (ລູກຄ້າກົດສັ່ງແລ້ວ ແຕ່ບັນທຶກບໍ່ສຳເລັດ)"));
+                  rb.appendChild(el("div",{style:{fontSize:".78rem",color:"#1A2B5F",marginBottom:"4px"}},"👤 "+(od.name||"")+" · "+(od.phone||"")));
+                  rb.appendChild(el("div",{style:{fontSize:".74rem",color:"#65607a",marginBottom:"4px"}},"🚚 "+(od.carrier||"")+(od.branch?" · "+od.branch:"")));
+                  (od.items||[]).forEach(function(it){
+                    rb.appendChild(el("div",{style:{fontSize:".74rem",color:"#65607a",paddingLeft:"8px"}},"• "+(it.n||"")+(it.c?" ("+it.c+(it.s?"/"+it.s:"")+")":"")+" ×"+(it.q||1)+" — ₭"+fmt((it.p||0)*(it.q||1))));
+                  });
+                  rb.appendChild(el("div",{style:{fontWeight:"800",color:"#1B6B3A",fontSize:".88rem",marginTop:"6px",textAlign:"right"}},"₭"+fmt(od.total||0)));
+                  const recBtn=el("button",{type:"button",className:"btn btn-p",style:{width:"100%",marginTop:"8px"}},"🛟 ກູ້ອໍເດີເຂົ້າລະບົບ");
+                  recBtn.onclick=function(){
+                    if(recBtn.disabled)return;
+                    recBtn.disabled=true;recBtn.textContent="⏳ ...";
+                    // ກວດກັບເຊີບເວີກ່ອນ — ຖ້າອໍເດີມີໃນລະບົບແລ້ວ (ລາຍການໃນເຄື່ອງອາດເກົ່າ) ຈະບໍ່ຂຽນທັບ ເພື່ອບໍ່ໃຫ້ສະຖານະທີ່ແກ້ໄຂແລ້ວຖືກຣີເຊັດ
+                    db.collection("orders").doc(String(od.id)).get({source:"server"}).then(function(doc){
+                      if(doc.exists){
+                        toast("✅ ອໍເດີນີ້ມີໃນລະບົບແລ້ວ — ກຳລັງໂຫຼດລາຍການໃໝ່");
+                        orders=orders.filter(function(x){return String(x.id)!==String(od.id);});
+                        orders=[doc.data()].concat(orders);
+                        closeOv();render();
+                        return null;
+                      }
+                      const rec=Object.assign({},od,{recoveredByAdmin:true,recoveredAt:Date.now()});
+                      return saveToCloud("orders",rec.id,rec).then(function(result){
+                        if(result instanceof Error||(result&&result.code)){recBtn.disabled=false;recBtn.textContent="🛟 ກູ້ອໍເດີເຂົ້າລະບົບ";return;}
+                        orders=[rec].concat(orders.filter(function(x){return String(x.id)!==String(rec.id);}));
+                        if(rec.shopId)pushNotif(rec.shopId,null,"order_new","📦 Order ໃໝ່ #"+String(rec.id).slice(-6),"ສັ່ງ "+(rec.items||[]).length+" ລາຍການ",rec.id);
+                        toast("✅ ກູ້ອໍເດີສຳເລັດ #"+String(rec.id).slice(-6));
+                        closeOv();view="admin";aTab=0;render();
+                      });
+                    }).catch(function(err){
+                      recBtn.disabled=false;recBtn.textContent="🛟 ກູ້ອໍເດີເຂົ້າລະບົບ";
+                      toast("❌ "+(err&&err.message?err.message:String(err)));
+                    });
+                  };
+                  rb.appendChild(recBtn);
+                  modal.appendChild(rb);
+                }
               }
               showOv(modal,null);
             } else {
@@ -1782,6 +1866,10 @@ function showNotifModal(){
       const body2=el("div",{style:{flex:"1",minWidth:"0"}});
       body2.appendChild(el("div",{style:{fontWeight:n.read?"500":"700",fontSize:".8rem",color:"#1A2B5F"}},n.title));
       if(n.body)body2.appendChild(el("div",{style:{fontSize:".72rem",color:"#6B8F75",marginTop:"2px",lineHeight:"1.4"}},n.body));
+      // (v741) แอดมิน: ป้ายเตือนถ้าแจ้งเตือนมีสำเนาออเดอร์ แต่ในรายการออเดอร์ยังไม่เห็นออเดอร์นั้น
+      if(user&&user.role==="admin"&&n.orderData&&n.orderData.id&&!orders.some(function(x){return String(x.id)===String(n.orderData.id);})){
+        body2.appendChild(el("div",{style:{fontSize:".66rem",color:"#E65100",fontWeight:"800",marginTop:"3px"}},"⚠️ ຍັງບໍ່ເຫັນອໍເດີນີ້ໃນລະບົບ — ກົດເພື່ອກວດ/ກູ້"));
+      }
       body2.appendChild(el("div",{style:{fontSize:".63rem",color:"#aaa",marginTop:"3px"}},timeStr));
       row.appendChild(body2);
       if(!n.read)row.appendChild(el("div",{style:{width:"8px",height:"8px",borderRadius:"50%",background:"#1B6B3A",flexShrink:"0",marginTop:"4px"}}));
@@ -3667,7 +3755,7 @@ function exportMonthlyExcel(){
 
   // Sheet 5: Members
   const memberRows=[["ຊື່","Username","ເບີໂທ","Facebook","ຈຳນວນ Orders","ຮ້ານທີ່ຕິດຕາມ"]];
-  users.filter(function(u){return u.role==="c";}).forEach(function(u){
+  users.filter(function(u){return u&&!u.isShopViewer&&(!u.role||u.role==="c");}).forEach(function(u){
     const myO=orders.filter(function(o){return o.uid===u.id;}).length;
     const followed=(u.following||[]).map(function(sid){const sh=shops.find(function(s){return s.id===sid;});return sh?sh.name:sid;}).join(", ");
     memberRows.push([u.name||"",u.username||"",u.phone||"",u.facebook||"",myO,followed]);
@@ -3874,7 +3962,7 @@ function buildSideMenu(){
       el("div",{style:{flex:"1",marginLeft:"10px"}},
         el("div",{style:{color:"#fff",fontWeight:"900",fontSize:"1.1rem",fontFamily:"'Playfair Display',Georgia,serif",lineHeight:"1"}},"LaoH"),
         el("div",{style:{color:"rgba(255,255,255,.8)",fontSize:".65rem",letterSpacing:"2px",fontFamily:"'Noto Sans Lao',sans-serif",fontWeight:"700",marginTop:"2px"}},"ລາວເຮັດ"),
-        el("div",{style:{color:"rgba(255,255,255,.5)",fontSize:".55rem",letterSpacing:"1px",marginTop:"3px",fontFamily:"'DM Sans',sans-serif"}},"v7.3.8")
+        el("div",{style:{color:"rgba(255,255,255,.5)",fontSize:".55rem",letterSpacing:"1px",marginTop:"3px",fontFamily:"'DM Sans',sans-serif"}},"v7.4.3")
       ),
       el("button",{style:{marginLeft:"auto",background:"none",border:"none",color:"rgba(255,255,255,.8)",fontSize:"1.3rem",cursor:"pointer"},onclick:closeSideMenu},"✕")
     ),
@@ -7422,7 +7510,7 @@ function buildNav(){
   },
     el("span",{style:{fontSize:"1.35rem",fontWeight:"900",color:"#fff",fontFamily:"'Playfair Display',Georgia,serif",lineHeight:"1.1",textShadow:"0 1px 2px rgba(0,0,0,.2)"}},"LaoH"),
     el("span",{style:{fontSize:".68rem",color:"rgba(255,255,255,.9)",letterSpacing:"2px",fontWeight:"800",fontFamily:"'Noto Sans Lao',sans-serif",lineHeight:"1.3"}},"ລາວເຮັດ"),
-    el("span",{style:{fontSize:".48rem",color:"rgba(255,255,255,.38)",fontFamily:"'DM Sans',sans-serif",letterSpacing:"0.5px",lineHeight:"1.3"}},"v7.3.8")
+    el("span",{style:{fontSize:".48rem",color:"rgba(255,255,255,.38)",fontFamily:"'DM Sans',sans-serif",letterSpacing:"0.5px",lineHeight:"1.3"}},"v7.4.3")
   );
 
   // Icon style helper
@@ -13274,6 +13362,8 @@ saveToCloud("users",nu.id,nu).then(function(result){
     render();
     return;
   }
+  // (v741) ล็อกอิน Firebase ให้อัตโนมัติหลังสมัครสำเร็จ — เดิมสมัครแล้วไม่มี token จนกว่าจะออกจากระบบแล้วเข้าใหม่ ทำให้สั่งซื้อไม่ได้ (ทำเบื้องหลัง ไม่รบกวนขั้นตอนสมัครเดิม)
+  try{window._regAuthPromise=serverVerifyLogin(nu.username,nu.password,"customerChannel").catch(function(){return null;});}catch(e){}
   pushNotifAdmin("new_user","👤 ສະມາຊິກໃໝ່: "+nu.name,nu.phone||nu.username,null);
   toast(_lang==="lo"?"ສະໝັກສຳເລັດ 🎉 ໃຊ້ LAOH15 ຫຼຸດ 15% ສຳລັບຄຳສັ່ງທຳອິດ!":"Registered! Use LAOH15 for 15% off your first order!");
 });
@@ -13658,9 +13748,16 @@ function renderCo(){
       // ── bottom nav ────────────────────────────────────────────────
       el("div",{style:{display:"grid",gridTemplateColumns:"auto 1fr",gap:"10px",marginTop:"6px"}},
         el("button",{className:"btn btn-g",style:{padding:"12px 20px",fontSize:".85rem"},onclick:()=>{coStep=1;renderCo();}},(_lang==="lo"?"← ກັບ":"← Back")),
-        el("button",{type:"button",className:"btn btn-p",disabled:(!coSlip||coSlipUploading||coSlipUploadFailed||!isUrl(coSlip)),style:{padding:"13px",fontSize:".95rem",fontWeight:"800",opacity:(!coSlip||coSlipUploading||coSlipUploadFailed||!isUrl(coSlip))?".5":"1",cursor:(!coSlip||coSlipUploading||coSlipUploadFailed||!isUrl(coSlip))?"not-allowed":"pointer"},onclick:function(){
+        el("button",{type:"button",className:"btn btn-p",disabled:(!coSlip||coSlipUploading||coSlipUploadFailed||!isUrl(coSlip)),style:{padding:"13px",fontSize:".95rem",fontWeight:"800",opacity:(!coSlip||coSlipUploading||coSlipUploadFailed||!isUrl(coSlip))?".5":"1",cursor:(!coSlip||coSlipUploading||coSlipUploadFailed||!isUrl(coSlip))?"not-allowed":"pointer"},onclick:async function(){
           try{
           if(blockIfShopViewer()){closeOv();cart=[];selectedCartKeys=new Set();view="shop";render();return;}
+          // (v741) กันกดซ้ำระหว่างตรวจ + ตรวจ token อีกครั้งก่อนสร้างออเดอร์ (กรณีผ่านหน้าแรกมาแล้วแต่ token หมดระหว่างทาง)
+          if(window._coAuthBusy)return;
+          window._coAuthBusy=true;
+          let _authOk=true;
+          try{_authOk=await laohCustomerAuthOk();}catch(e){_authOk=true;}
+          window._coAuthBusy=false;
+          if(!_authOk){laohShowReloginModal();return;}
           if(coSlipUploading){toast(_lang==="lo"?"ກະລຸນາລໍຖ້າອັບໂຫຼດສລິບໃຫ້ສຳເລັດກ່ອນ":"Please wait for the slip to finish uploading");return;}
           if(!coSlip||!isUrl(coSlip)||coSlipUploadFailed){toast("ກະລຸນາອັບໂຫຼດສລິບກ່ອນ");return;}
           // Place order now
@@ -13751,7 +13848,8 @@ function renderCo(){
             // ── ແຈ້ງຮ້ານຄ້າ + admin ວ່າມີ Order ໃໝ່ ──
             const orderNo2="#"+String(sOid).slice(-6);
             if(sh&&sh.id)pushNotif(sh.id,null,"order_new","📦 Order ໃໝ່ "+orderNo2,"ສັ່ງ "+sitems.length+" ລາຍການ (ລູກຄ້າກົດສັ່ງແລ້ວ ກຳລັງຢືນຢັນການບັນທຶກ...)",sOid);
-            pushNotifAdmin("order_new","📦 Order ໃໝ່ "+orderNo2,(user&&user.name||"ລູກຄ້າ")+" ສັ່ງ "+(sh?sh.name:"")+" (ລູກຄ້າກົດສັ່ງແລ້ວ ກຳລັງຢືນຢັນການບັນທຶກ...)",sOid);
+            pushNotifAdmin("order_new","📦 Order ໃໝ່ "+orderNo2,(user&&user.name||"ລູກຄ້າ")+" ສັ່ງ "+(sh?sh.name:"")+" (ລູກຄ້າກົດສັ່ງແລ້ວ ກຳລັງຢືນຢັນການບັນທຶກ...)",sOid,
+              (function(){try{return {orderData:JSON.parse(JSON.stringify(o))};}catch(e){return null;}})()); // (v741) แนบสำเนาออเดอร์ให้แอดมินกู้ได้ถ้าบันทึกไม่ผ่าน
             // ── Deduct stock for each item in this order ──────────
             sitems.forEach(function(item){
               const pidx=prods.findIndex(function(x){return x&&x.id===item.id;});
@@ -22399,8 +22497,11 @@ function buildAdminTab(){
       const custList=el("div",{style:{maxHeight:"220px",overflowY:"auto"}});
       function refreshCustList(q){
         custList.innerHTML="";
-        const customers=users.filter(function(u){return u.role==="c";});
-        const filtered=q?customers.filter(function(u){return (u.name||"").toLowerCase().includes(q.toLowerCase())||(u.username||"").toLowerCase().includes(q.toLowerCase())||(u.phone||"").includes(q);}):customers.slice(0,30);
+        // (v740) บัญชีลูกค้าที่สมัครผ่านหน้าสมัครสมาชิกไม่มีฟิลด์ role ใน Firestore (role="c" ถูกใส่ตอนล็อกอินในหน่วยความจำเท่านั้น)
+        // เดิมกรองด้วย role==="c" จึงเจอแค่ ~20 คนที่บังเอิญมี role — เปลี่ยนเป็นนับทุกคนที่ไม่ใช่แอดมิน/ร้านค้า/ไรเดอร์/พนักงาน (ตรงกับหน้าสมาชิก)
+        const customers=users.filter(function(u){return u&&!u.isShopViewer&&(!u.role||u.role==="c");}).slice().sort(function(a,b){return (b.id||0)-(a.id||0);});
+        const _qq=(q||"").toLowerCase();
+        const filtered=q?customers.filter(function(u){return (u.name||"").toLowerCase().includes(_qq)||(u.username||"").toLowerCase().includes(_qq)||String(u.phone||"").includes(q)||(u.facebook||"").toLowerCase().includes(_qq);}):customers.slice(0,50);
         if(filtered.length===0){custList.appendChild(el("div",{style:{fontSize:".76rem",color:"#999",padding:"8px"}},_lang==="lo"?"ບໍ່ພົບລູກຄ້າ":"No customer found"));return;}
         filtered.forEach(function(u){
           custList.appendChild(el("div",{style:{padding:"9px 10px",borderRadius:"8px",cursor:"pointer",fontSize:".8rem",borderBottom:"1px solid #f0f0f0"},
@@ -24241,6 +24342,27 @@ render();
     const _fastParams=new URLSearchParams(location.search);
     const _fastPid=_fastParams.get("p");
     if(_fastPid&&db){
+      // (v739) เริ่มดึงโปรโมชั่น "พร้อมกัน" กับการดึงสินค้าเลย (เดิมรอสินค้ามาก่อนแล้วค่อยเริ่มดึงโปรโมชั่น = ช้าเป็น 2 รอบ)
+      // ถ้าโปรโมชั่นมาช้าเกิน 3.5 วินาที จะเปิดสินค้าไปก่อน แล้วอัปเดตราคาโปรให้เองทันทีที่โปรมาถึง
+      const _promoFetch=(promos.length===0)?db.collection("promos").get().then(function(prSnap){
+        if(!prSnap.empty&&promos.length===0)promos=prSnap.docs.map(function(d){return d.data();});
+      }).catch(function(){}):Promise.resolve();
+      window._fastPromoRefresh=function(){
+        try{
+          const pid=window._fastPathOpenedProductId;
+          if(!pid||window._fastPromoHad)return;
+          const pp=prods.find(function(x){return String(x.id)===String(pid);});
+          if(!pp||!getPromoMap()[pp.id])return;
+          const _ovNow=document.getElementById("ov");
+          if(!_ovNow)return; // ผู้ใช้ปิดป๊อบอัพไปแล้ว ไม่ต้องเปิดซ้ำ
+          // (v742) เปิดซ้ำเฉพาะถ้ายังเป็นป๊อบอัพสินค้าชิ้นนี้อยู่ และลูกค้ายังไม่ได้เลือกสี/ไซส์ (กันแย่งหน้าจออื่น และกันรีเซ็ตสิ่งที่เลือกไว้)
+          if(String(_ovNow.innerText||"").indexOf(String(pp.name||"\u0000"))<0)return;
+          if(selColor||selSize)return;
+          window._fastPromoHad=true;
+          closeOv();showProduct(pp);
+        }catch(e){}
+      };
+      _promoFetch.then(function(){if(window._fastPromoRefresh)window._fastPromoRefresh();});
       db.collection("prods").doc(String(_fastPid)).get().then(function(doc){
         if(!doc.exists)return;
         const fp=doc.data();
@@ -24248,6 +24370,7 @@ render();
         function openFast(){
           if(document.getElementById("ov"))return; // ถ้ามีป๊อบอัพอื่นเปิดอยู่ก่อนแล้ว (ไม่ควรเกิดตอนนี้) ไม่แย่งเปิดซ้อน
           window._fastPathOpenedProductId=String(fp.id);
+          window._fastPromoHad=!!getPromoMap()[fp.id];
           showProduct(fp);
         }
         const _fetchTasks=[];
@@ -24257,11 +24380,7 @@ render();
           }).catch(function(){}));
         }
         // ── ดึงโปรโมชั่นทั้งหมดมาด้วย (คอลเลกชันเล็ก โหลดเร็ว) กันปัญหาราคาโปรโมชั่นไม่ขึ้นตอนเปิดผ่านทางลัดนี้ ──
-        if(promos.length===0){
-          _fetchTasks.push(db.collection("promos").get().then(function(prSnap){
-            if(!prSnap.empty)promos=prSnap.docs.map(function(d){return d.data();});
-          }).catch(function(){}));
-        }
+        _fetchTasks.push(Promise.race([_promoFetch,new Promise(function(r){setTimeout(r,3500);})]));
         Promise.all(_fetchTasks).then(openFast).catch(openFast);
       }).catch(function(){});
     }
@@ -24392,6 +24511,7 @@ loadFromCloud().then(function(){
     view="termsPage";render();
   }
   const sharedPid=urlParams.get("p");
+  if(sharedPid&&window._fastPromoRefresh)window._fastPromoRefresh(); // (v739) โปรเพิ่งมาถึงหลังเปิดสินค้าไปแล้ว → อัปเดตราคาโปร
   if(sharedPid&&window._fastPathOpenedProductId!==String(sharedPid)){
     const sp=prods.find(function(x){return String(x.id)===String(sharedPid);});
     if(sp){setTimeout(function(){showProduct(sp);},300);}
